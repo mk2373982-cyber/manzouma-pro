@@ -896,6 +896,128 @@
     }
   }
 
+  // ─── Floating Portal Dropdown (Viewport-Aware, Never Clipped) ─────────────
+
+  let activeFloatingDropdown = null;
+
+  function closeFloatingDropdown() {
+    if (!activeFloatingDropdown) return;
+    const current = activeFloatingDropdown;
+    activeFloatingDropdown = null;
+    try {
+      if (typeof current.cleanup === 'function') current.cleanup();
+    } catch (_err) {
+      // Non-fatal cleanup
+    }
+    if (current.el && current.el.parentNode) {
+      current.el.parentNode.removeChild(current.el);
+    }
+    if (current.triggerEl) {
+      current.triggerEl.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function openFloatingDropdown(triggerEl, menuHtml, onItemClick) {
+    if (typeof document === 'undefined' || !document.body || !triggerEl) return false;
+    if (activeFloatingDropdown && activeFloatingDropdown.triggerEl === triggerEl) {
+      closeFloatingDropdown();
+      return false;
+    }
+    closeFloatingDropdown();
+
+    const menu = document.createElement('div');
+    menu.id = 'risFloatingDropdown';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('dir', 'rtl');
+    menu.className = 'fixed z-[9999] w-60 bg-white border border-slate-200/90 rounded-xl shadow-2xl py-1.5 text-right select-none overflow-y-auto';
+    menu.style.top = '-9999px';
+    menu.style.left = '-9999px';
+    menu.innerHTML = menuHtml;
+    document.body.appendChild(menu);
+
+    const rect = triggerEl.getBoundingClientRect();
+    const viewportH = window.innerHeight || document.documentElement.clientHeight || 800;
+    const viewportW = window.innerWidth || document.documentElement.clientWidth || 1280;
+    menu.style.maxHeight = `${Math.max(180, viewportH - 24)}px`;
+
+    const menuRect = menu.getBoundingClientRect();
+    const menuHeight = menuRect.height || 260;
+    const menuWidth = menuRect.width || 240;
+
+    const spaceBelow = viewportH - rect.bottom - 10;
+    const spaceAbove = rect.top - 10;
+    let top;
+    if (spaceBelow < menuHeight && spaceAbove > spaceBelow) {
+      top = Math.max(8, rect.top - menuHeight - 6);
+    } else {
+      top = Math.max(8, Math.min(rect.bottom + 6, viewportH - menuHeight - 8));
+    }
+
+    const left = Math.max(8, Math.min(rect.left, viewportW - menuWidth - 8));
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.left = `${Math.round(left)}px`;
+    triggerEl.setAttribute('aria-expanded', 'true');
+
+    const onMenuClick = (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (btn) {
+        if (btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const action = btn.dataset.action;
+        closeFloatingDropdown();
+        if (typeof onItemClick === 'function') {
+          onItemClick(action, btn);
+        }
+        return;
+      }
+      const link = e.target.closest('a[href]');
+      if (link) {
+        closeFloatingDropdown();
+      }
+    };
+
+    const onDocClick = (e) => {
+      if (menu.contains(e.target) || triggerEl.contains(e.target)) return;
+      closeFloatingDropdown();
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeFloatingDropdown();
+        try { triggerEl.focus(); } catch (_err) { /* ignore */ }
+      }
+    };
+
+    const onScrollOrResize = (e) => {
+      if (e && e.type === 'scroll' && e.target && menu.contains(e.target)) return;
+      closeFloatingDropdown();
+    };
+
+    menu.addEventListener('click', onMenuClick);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    const attachTimer = setTimeout(() => {
+      document.addEventListener('click', onDocClick);
+    }, 0);
+
+    activeFloatingDropdown = {
+      el: menu,
+      triggerEl,
+      cleanup: () => {
+        clearTimeout(attachTimer);
+        menu.removeEventListener('click', onMenuClick);
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('scroll', onScrollOrResize, true);
+        window.removeEventListener('resize', onScrollOrResize);
+      }
+    };
+
+    return true;
+  }
+
   // ─── Accessible Confirmation Modal (Replaces window.confirm) ──────────────
 
   function showConfirmModal({ title = 'تأكيد الإجراء', message = '', confirmLabel = 'تأكيد', cancelLabel = 'إلغاء', dangerous = false }) {
@@ -4400,6 +4522,8 @@
     getOfflineQueue: readOfflineQueue,
     flushOfflineQueue,
     getStudyWaitMinutes,
-    renderWaitTimeBadge
+    renderWaitTimeBadge,
+    openFloatingDropdown,
+    closeFloatingDropdown
   };
 })(window);

@@ -1024,47 +1024,61 @@
       const totalPatientExams = Number(s.patient_study_count) || 1;
       const vocab = RIS.getFacilityVocabulary();
       const isSent = s.status === 'in_review';
-      const canPickMultipleDoctors = state.activeDoctors.length > 1;
+      const isCancelledOrRescheduled = s.status === 'cancelled' || s.status === 'rescheduled';
       const pendingApprovals = Number(s.pending_approvals_count) || 0;
+      const receiptPrinted = Number(s.receipt_printed_count) > 0;
 
-      const sendControlHtml = isCompleted
-        ? `<button type="button" data-action="folder" data-id="${s.id}" class="btn-atelier-primary px-3 py-1.5 text-xs font-bold whitespace-nowrap">${(s.comprehensive_pdf_url || s.approved_pdf_url) ? 'فتح الملف الموحّد الجاهز' : 'فتح ملف الفحص'}</button>`
-        : isSent
-          ? `<span class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200/80 rounded-lg whitespace-nowrap" title="${s.assigned_doctor_name ? `مرسل إلى: ${RIS.escapeHtml(s.assigned_doctor_name)}` : 'تم الإرسال للمراجعة'}">تم الإرسال ✓</span>${canPickMultipleDoctors ? `<button type="button" data-action="send-doctor" data-id="${s.id}" class="px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors whitespace-nowrap" title="تغيير المستلم">تغيير</button>` : ''}`
-          : `<button type="button" data-action="send-doctor" data-id="${s.id}" class="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap">${RIS.escapeHtml(vocab.sendButtonLabel)}</button>`;
+      let primaryActionHtml = '';
+      if (isCompleted) {
+        primaryActionHtml = `<button type="button" data-action="report" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shadow-sm">طباعة التقرير</button>`;
+      } else if (isSent) {
+        primaryActionHtml = `<button type="button" data-action="folder" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200/80 rounded-lg transition-colors whitespace-nowrap" title="فتح ملف الحالة والصور والمرفقات">مراجعة / صور</button>`;
+      } else if (!isCancelledOrRescheduled) {
+        primaryActionHtml = `<button type="button" data-action="send-doctor" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors whitespace-nowrap shadow-sm">${RIS.escapeHtml(vocab.sendButtonLabel || 'إرسال للطبيب')}</button>`;
+      }
+
+      const receiptBtnClass = receiptPrinted
+        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200/80';
+      const receiptTitle = receiptPrinted
+        ? `طباعة الإيصال (طُبع ${Number(s.receipt_printed_count)} مرة)`
+        : 'طباعة الإيصال';
+      const waTitle = s.whatsapp_sent_at
+        ? `مشاركة عبر واتساب (آخر محادثة: ${formatWaSentTime(s.whatsapp_sent_at)})`
+        : 'مشاركة عبر واتساب';
 
       return `
         <tr class="hover:bg-teal-50/35 transition-colors align-top">
-          <td class="py-3.5 px-3.5 whitespace-nowrap">
+          <td class="py-2.5 px-2.5 whitespace-nowrap">
             <button type="button" data-action="folder" data-id="${s.id}" class="text-right group block" title="فتح ملف الحالة بالكامل">
               <div class="font-mono text-sm font-extrabold text-teal-800 group-hover:underline tabular-nums">ID ${RIS.escapeHtml(s.patient_code)}</div>
               <div class="font-mono text-[11px] font-semibold text-[#0B1F3A] mt-0.5">${RIS.escapeHtml(s.accession_number)}</div>
             </button>
             <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">دور #${queueNo}${totalPatientExams > 1 ? ` · <span class="font-semibold text-teal-700">${totalPatientExams} ${RIS.escapeHtml(vocab.servicePlural)}</span>` : ''}</div>
           </td>
-          <td class="py-3.5 px-3.5">
-            <div class="font-bold text-[#0B1F3A]">${RIS.escapeHtml(s.full_name)}</div>
+          <td class="py-2.5 px-2.5 max-w-[210px]">
+            <div class="font-bold text-[#0B1F3A] leading-snug">${RIS.escapeHtml(s.full_name)}</div>
             <div class="text-xs text-slate-500 mt-0.5 tabular-nums">
               ${RIS.escapeHtml(s.age ?? '—')} سنة · ${RIS.escapeHtml(s.gender || '—')}
               ${s.phone ? ` · <span class="font-mono">${RIS.escapeHtml(s.phone)}</span>` : ''}
             </div>
             ${s.contracted_entity_name ? `<div class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10.5px] font-bold text-amber-900">جهة: ${RIS.escapeHtml(s.contracted_entity_name)}</div>` : ''}
-            ${s.performing_provider_name ? `<div class="text-[11px] text-teal-800 font-bold mt-0.5">المنفذ: ${RIS.escapeHtml(s.performing_provider_name)}</div>` : ''}
-            ${s.referring_doctor ? `<div class="text-[11px] text-slate-500 mt-0.5">تحويل: ${RIS.escapeHtml(s.referring_doctor)}</div>` : ''}
-            ${s.receipt_locked ? `<div class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[10px] font-bold text-slate-700" title="تم طباعة الإيصال؛ تعديل السعر أو الحذف متاح للمدير فقط">🔒 إيصال مطبوع</div>` : ''}
+            ${s.performing_provider_name ? `<div class="text-[11px] text-teal-800 font-bold mt-0.5 truncate" title="${RIS.escapeHtml(s.performing_provider_name)}">المنفذ: ${RIS.escapeHtml(s.performing_provider_name)}</div>` : ''}
+            ${s.referring_doctor ? `<div class="text-[11px] text-slate-500 mt-0.5 truncate" title="${RIS.escapeHtml(s.referring_doctor)}">تحويل: ${RIS.escapeHtml(s.referring_doctor)}</div>` : ''}
+            ${s.receipt_locked ? `<div class="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[10px] font-bold text-slate-700" title="تم طباعة الإيصال؛ تعديل السعر أو الحذف متاح للمدير فقط">🔒 إيصال مطبوع</div>` : ''}
           </td>
-          <td class="py-3.5 px-3.5">
-            <div class="flex items-center gap-2 flex-wrap">
+          <td class="py-2.5 px-2.5 max-w-[230px]">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <span class="text-xs font-bold text-teal-700 font-mono">${RIS.escapeHtml(s.modality)}</span>
               <span class="text-slate-300">·</span>
               <span class="text-[11px] font-mono ${imgCount > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'} tabular-nums">${imgCount} صور</span>
               ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s) : ''}
               ${s.package_code ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[10px] font-mono font-bold text-teal-800">${RIS.escapeHtml(s.package_code)} (${RIS.escapeHtml(s.package_remaining_sessions ?? 0)}/${RIS.escapeHtml(s.package_total_sessions ?? 0)})</span>` : ''}
             </div>
-            <div class="text-sm text-slate-800 font-semibold">${RIS.escapeHtml(s.study_name)}</div>
-            ${s.technician_notes ? `<div class="text-[11px] text-slate-500 mt-0.5">${RIS.escapeHtml(s.technician_notes)}</div>` : ''}
+            <div class="text-sm text-slate-800 font-semibold leading-snug">${RIS.escapeHtml(s.study_name)}</div>
+            ${s.technician_notes ? `<div class="text-[11px] text-slate-500 mt-0.5 line-clamp-2">${RIS.escapeHtml(s.technician_notes)}</div>` : ''}
           </td>
-          <td class="py-3.5 px-3.5 whitespace-nowrap tabular-nums">
+          <td class="py-2.5 px-2.5 whitespace-nowrap tabular-nums">
             <div class="text-xs text-[#0B1F3A] font-bold font-mono">${RIS.escapeHtml(s.package_id && Number(s.price) === 0 ? `باقة ${RIS.formatCurrency(s.package_total_amount || 0)}` : RIS.formatCurrency(s.price))}</div>
             ${Number(s.discount_amount) > 0
               ? `<div class="text-[11px] text-amber-700 mt-0.5">خصم ${RIS.escapeHtml(RIS.formatCurrency(s.discount_amount))} من ${RIS.escapeHtml(RIS.formatCurrency(s.original_price ?? s.price))}</div>`
@@ -1080,7 +1094,7 @@
               : `<div class="text-[11px] text-emerald-700 font-medium mt-0.5">خالص · ${RIS.escapeHtml(s.payment_method)}</div>`
             }
           </td>
-          <td class="py-3.5 px-3.5 whitespace-nowrap">
+          <td class="py-2.5 px-2.5 whitespace-nowrap">
             <div class="text-xs ${st.textClass}">${RIS.escapeHtml(st.shortLabel)}</div>
             ${s.delivered_to_patient ? '<div class="text-[10px] text-emerald-700" title="تم فتح المحادثة؛ تأكد من إرسال الملف في واتساب">محاولة فتح محادثة المريض</div>' : ''}
             ${s.delivered_to_doctor ? '<div class="text-[10px] text-emerald-700" title="تم فتح المحادثة؛ تأكد من إرسال الملف في واتساب">محاولة فتح محادثة الطبيب</div>' : ''}
@@ -1088,50 +1102,73 @@
               ? `<span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-full whitespace-nowrap">⏳ بانتظار موافقة المدير</span>`
               : ''}
             ${isSent && s.assigned_doctor_name
-              ? `<div class="text-[11px] text-slate-500 mt-0.5 truncate max-w-[140px]" title="${RIS.escapeHtml(s.assigned_doctor_name)}">إلى: ${RIS.escapeHtml(s.assigned_doctor_name)}</div>`
+              ? `<div class="text-[11px] text-slate-500 mt-0.5 truncate max-w-[130px]" title="${RIS.escapeHtml(s.assigned_doctor_name)}">إلى: ${RIS.escapeHtml(s.assigned_doctor_name)}</div>`
               : ''}
             ${s.status === 'waiting'
               ? `<button type="button" data-action="start" data-id="${s.id}" class="text-[11px] text-slate-500 hover:text-teal-800 underline mt-1 block">دخول للجهاز</button>`
               : ''}
           </td>
-          <td class="py-3.5 px-3.5 whitespace-nowrap text-left">
-            <div class="flex items-center justify-end gap-1.5">
-              ${sendControlHtml}
-              <button type="button" data-action="whatsapp" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-lg transition-colors whitespace-nowrap" title="اختيار فحص معتمد ومشاركته مع المريض أو الطبيب عبر واتساب ويب">
-                مشاركة واتساب
-                ${s.whatsapp_sent_at ? `<span class="block text-[9px] font-bold text-emerald-700 leading-tight mt-0.5">فتح محادثة · ${RIS.escapeHtml(formatWaSentTime(s.whatsapp_sent_at))}</span>` : ''}
-              </button>
-              ${isCompleted
-                ? `<button type="button" data-action="report" data-id="${s.id}" class="btn-atelier-primary px-3 py-1.5 text-xs font-bold whitespace-nowrap">طباعة التقرير</button>`
-                : `<button type="button" data-action="receipt" data-id="${s.id}" data-queue="${queueNo}" class="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap">طباعة الإيصال</button>`}
-              <details class="actions-dropdown relative">
-                <summary class="px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer list-none whitespace-nowrap flex items-center gap-1">
-                  إجراءات
-                  <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
-                </summary>
-                <div class="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl z-30 py-1.5 space-y-0.5">
-                  <button type="button" data-action="wa-referring" data-id="${s.id}" class="w-full text-right px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg flex items-center justify-between gap-2 ${s.referring_doctor ? '' : 'opacity-40'}" ${s.referring_doctor ? '' : 'disabled'}>
-                    واتساب للطبيب المعالج
-                  </button>
-                  <button type="button" data-action="folder" data-id="${s.id}" class="w-full text-right px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 rounded-lg flex items-center justify-between gap-2">
-                    ملف الحالة (${imgCount})
-                  </button>
-                  ${(!window.RISFacilityMode || window.RISFacilityMode.isPacsAllowed()) ? `<a href="/api/dicom/worklist-export?study_id=${s.id}&download=1" class="block w-full text-right px-3.5 py-2 text-xs font-mono font-medium text-slate-500 hover:text-[#0B1F3A] hover:bg-slate-50 rounded-lg">
-                    تصدير DICOM
-                  </a>` : ''}
-                  <button type="button" data-action="request-change" data-id="${s.id}" class="w-full text-right px-3.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 rounded-lg flex items-center justify-between gap-2">
-                    طلب تعديل/إلغاء/تأجيل
-                  </button>
-                  <button type="button" data-action="delete" data-id="${s.id}" class="w-full text-right px-3.5 py-2 text-xs font-medium text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg">
-                    حذف الفحص
-                  </button>
-                </div>
-              </details>
+          <td class="py-2.5 px-2.5 whitespace-nowrap text-left">
+            <div class="inline-flex items-center justify-end gap-1">
+              ${primaryActionHtml}
+              <button type="button" data-action="receipt" data-id="${s.id}" data-queue="${queueNo}" class="w-8 h-8 rounded-lg border inline-flex items-center justify-center text-sm transition-colors ${receiptBtnClass}" title="${RIS.escapeHtml(receiptTitle)}" aria-label="${RIS.escapeHtml(receiptTitle)}">🖨️</button>
+              <button type="button" data-action="whatsapp" data-id="${s.id}" class="w-8 h-8 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 inline-flex items-center justify-center text-sm transition-colors relative" title="${RIS.escapeHtml(waTitle)}" aria-label="${RIS.escapeHtml(waTitle)}">💬${s.whatsapp_sent_at ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1 left-1"></span>' : ''}</button>
+              ${remaining > 0 ? `<button type="button" data-action="pay" data-id="${s.id}" class="w-8 h-8 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 inline-flex items-center justify-center text-sm transition-colors" title="تحصيل المتبقي (${RIS.escapeHtml(RIS.formatCurrency(remaining))})" aria-label="تحصيل المتبقي">💳</button>` : ''}
+              <button type="button" data-action="open-row-menu" data-id="${s.id}" data-queue="${queueNo}" class="w-8 h-8 rounded-lg border border-slate-200/90 bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center text-base font-bold leading-none transition-colors" title="المزيد من الإجراءات" aria-label="المزيد من الإجراءات" aria-haspopup="menu" aria-expanded="false">⋮</button>
             </div>
           </td>
         </tr>
       `;
     }).join('');
+  }
+
+  function buildStudyRowMenuHtml(s, queueNo) {
+    const imgCount = Number(s.images_count) || 0;
+    const isSent = s.status === 'in_review';
+    const isPacsAllowed = !window.RISFacilityMode || window.RISFacilityMode.isPacsAllowed();
+    const vocab = RIS.getFacilityVocabulary();
+    return `
+      <div class="px-3 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">الملف والمتابعة</div>
+      <button type="button" data-action="folder" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 flex items-center justify-between gap-2">
+        <span>السجل الطبي للمريض</span>
+        <span class="text-[10px] text-slate-400">ملف</span>
+      </button>
+      <button type="button" data-action="folder" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
+        <span>إدارة الصور / المرفقات</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono text-slate-600 tabular-nums">${imgCount}</span>
+      </button>
+      <button type="button" data-action="request-edit" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
+        <span>تعديل بيانات الفحص</span>
+      </button>
+      ${isPacsAllowed ? `<a href="/api/dicom/worklist-export?study_id=${encodeURIComponent(s.id)}&download=1" class="block w-full text-right px-3 py-1.5 text-xs font-mono font-medium text-slate-500 hover:text-[#0B1F3A] hover:bg-slate-50">تصدير DICOM Worklist</a>` : ''}
+
+      <div class="border-t border-slate-100 my-1"></div>
+      <div class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">التسليم والتواصل</div>
+      <button type="button" data-action="whatsapp" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 flex items-center justify-between gap-2">
+        <span>تسجيل تسليم النتيجة / واتساب</span>
+      </button>
+      <button type="button" data-action="wa-referring" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2 ${s.referring_doctor ? '' : 'opacity-40 cursor-not-allowed'}" ${s.referring_doctor ? '' : 'disabled'}>
+        <span>إرسال للطبيب المحوّل</span>
+      </button>
+      ${isSent ? `<button type="button" data-action="send-doctor" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 flex items-center justify-between gap-2">
+        <span>إعادة إرسال / تغيير ${RIS.escapeHtml(vocab.specialistTitle || 'الطبيب')}</span>
+      </button>` : ''}
+      <button type="button" data-action="receipt" data-id="${s.id}" data-queue="${RIS.escapeHtml(String(queueNo || ''))}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
+        <span>طباعة الإيصال الحراري</span>
+      </button>
+
+      <div class="border-t border-slate-200/80 my-1"></div>
+      <div class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-rose-500">إجراءات إدارية</div>
+      <button type="button" data-action="request-reschedule" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 flex items-center justify-between gap-2">
+        <span>تأجيل الموعد</span>
+      </button>
+      <button type="button" data-action="request-cancel" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 flex items-center justify-between gap-2">
+        <span>إلغاء الفحص</span>
+      </button>
+      <button type="button" data-action="delete" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-bold text-red-600 hover:text-red-800 hover:bg-red-50 flex items-center justify-between gap-2">
+        <span>حذف الحالة نهائياً</span>
+      </button>
+    `;
   }
 
   // ─── Active Doctors Loader & Direct Send-to-Specialist Workflow ─────────
@@ -1265,19 +1302,33 @@
 
   // ─── Table Event Delegation ─────────────────────────────────────────────
 
-  els.studiesTableBody?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-    const action = btn.dataset.action;
-    const study = state.studiesMap.get(btn.dataset.id);
+  async function handleStudyRowAction(action, study, btn) {
     if (!study) return;
-    // Close any open action dropdown once an item is chosen.
-    els.studiesTableBody.querySelectorAll('details[open]').forEach((d) => { if (d !== btn.closest('details')) d.removeAttribute('open'); });
+    if (action === 'open-row-menu') {
+      if (typeof RIS.openFloatingDropdown === 'function') {
+        RIS.openFloatingDropdown(
+          btn,
+          buildStudyRowMenuHtml(study, btn?.dataset?.queue),
+          (menuAction, menuBtn) => {
+            void handleStudyRowAction(menuAction, study, menuBtn);
+          }
+        );
+      }
+      return;
+    }
+
+    if (typeof RIS.closeFloatingDropdown === 'function') {
+      RIS.closeFloatingDropdown();
+    }
 
     if (action === 'folder') {
       openStudyFolderModal(study);
-    } else if (action === 'request-change') {
-      openRequestChangeModal(study);
+    } else if (action === 'request-change' || action === 'request-edit') {
+      openRequestChangeModal(study, 'edit');
+    } else if (action === 'request-reschedule') {
+      openRequestChangeModal(study, 'reschedule');
+    } else if (action === 'request-cancel') {
+      openRequestChangeModal(study, 'cancel');
     } else if (action === 'send-doctor') {
       await handleSendToDoctor(study, btn);
     } else if (action === 'whatsapp') {
@@ -1308,7 +1359,7 @@
           return;
         }
       }
-      RIS.previewThermalReceipt(receiptStudy, btn.dataset.queue);
+      RIS.previewThermalReceipt(receiptStudy, btn?.dataset?.queue);
     } else if (action === 'report') {
       guardUnpaidStudyDelivery(study, () => {
         if (study.status === 'completed' && study.comprehensive_pdf_url) RIS.openApprovedPrint(study);
@@ -1358,13 +1409,15 @@
         }
       }
     }
-  });
+  }
 
-  // Close any open row action dropdown when clicking outside the table.
-  document.addEventListener('click', (e) => {
-    if (!els.studiesTableBody) return;
-    if (els.studiesTableBody.contains(e.target)) return;
-    els.studiesTableBody.querySelectorAll('details[open]').forEach((d) => d.removeAttribute('open'));
+  els.studiesTableBody?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const study = state.studiesMap.get(btn.dataset.id);
+    if (!study) return;
+    await handleStudyRowAction(action, study, btn);
   });
 
   // ─── Payment Settlement Modal ───────────────────────────────────────────
@@ -1431,10 +1484,11 @@
     els.rcCancelFields.classList.toggle('hidden', type !== 'cancel');
   }
 
-  function openRequestChangeModal(study) {
+  function openRequestChangeModal(study, defaultType = 'edit') {
     state.requestChangeSnapshot = { id: String(study.id), paid: Number(study.paid_amount), price: Number(study.price) };
+    const safeType = ['edit', 'reschedule', 'cancel'].includes(defaultType) ? defaultType : 'edit';
     els.rcStudyId.value = study.id;
-    els.rcRequestType.value = 'edit';
+    els.rcRequestType.value = safeType;
     els.rcReason.value = '';
     els.rcManagerPin.value = '';
     els.rcScheduledDate.value = '';
@@ -1468,7 +1522,7 @@
     if (rcDebtorEl) rcDebtorEl.value = study.debtor_type === 'entity' ? 'entity' : 'patient';
     if (rcEntityEl) rcEntityEl.value = study.contracted_entity_id ? String(study.contracted_entity_id) : '';
     rcEntityWrap?.classList.toggle('hidden', rcDebtorEl?.value !== 'entity');
-    setRequestChangeType('edit');
+    setRequestChangeType(safeType);
     const instantMode = document.querySelector('input[name="rc_mode"][value="instant"]');
     if (instantMode) instantMode.checked = true;
     syncRequestChangeMode();
