@@ -1,0 +1,2670 @@
+/* Luminous Sapphire & Pearl Clinical Atelier — Shared Styles & Print Templates */
+
+:root {
+  /* ── Design Tokens (المعرّفات الموحّدة للمظهر) ────────────────────────────
+     Single source of truth for future theming: adjust values here only.
+     Every rule below references these tokens with value-identical output. */
+
+  /* 1) Core brand colors & canvas (ألوان الهوية ودرجات الخلفية) */
+  --atelier-canvas: #eef3f7;
+  --atelier-canvas-soft: #f7f9fc;
+  --atelier-surface: #ffffff;
+  --atelier-surface-soft: #f8fafc;
+  --atelier-sapphire: #0b1f3a;
+  --atelier-teal: #0d9488;
+  --atelier-teal-deep: #0f766e;
+  --atelier-teal-dark: #115e59;
+  --atelier-teal-bright: #2dd4bf;
+  --atelier-teal-glow: #99f6e4;
+  --atelier-teal-tint: #f0fdfa;
+  --atelier-gold: #c27803;
+  --atelier-info-blue: #006794;
+  --atelier-danger: #b91c1c;
+
+  /* 2) Ink tones & neutral slate scale (نصوص ودرجات محايدة) */
+  --atelier-ink: #0b1628;
+  --atelier-ink-abyss: #060d18;
+  --atelier-navy: #142c57;
+  --atelier-navy-deep: #13233b;
+  --atelier-slate-100: #f1f5f9;
+  --atelier-slate-200: #e2e8f0;
+  --atelier-slate-300: #cbd5e1;
+  --atelier-slate-400: #94a3b8;
+  --atelier-slate-500: #64748b;
+  --atelier-slate-600: #475569;
+  --atelier-slate-700: #334155;
+  --atelier-slate-800: #1e293b;
+  --atelier-slate-900: #0f172a;
+  --atelier-muted: #5b6b82;
+
+  /* 3) Borders (الحدود) */
+  --atelier-border: rgba(15, 23, 42, 0.08);
+  --atelier-border-strong: rgba(15, 23, 42, 0.22);
+
+  /* 4) Shadows & focus rings (الظلال وحلقات التركيز) */
+  --atelier-shadow: 0 14px 36px -18px rgba(11, 22, 40, 0.14), 0 2px 6px -1px rgba(11, 22, 40, 0.05);
+  --atelier-shadow-hover: 0 20px 44px -18px rgba(11, 22, 40, 0.2), 0 4px 12px -2px rgba(13, 148, 136, 0.08);
+  --atelier-shadow-hero: 0 24px 54px -22px rgba(7, 20, 38, 0.45);
+  --atelier-shadow-panel: 0 18px 45px -16px rgba(15, 23, 42, 0.35), 0 2px 8px rgba(15, 23, 42, 0.09);
+  --atelier-shadow-overlay: 0 30px 70px -20px rgba(15, 23, 42, 0.55);
+  --atelier-focus-ring-teal: 0 0 0 3px rgba(15, 118, 110, 0.18);
+}
+
+
+html, body {
+  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  background-color: var(--atelier-canvas);
+  background-image:
+    radial-gradient(ellipse 900px 500px at 88% -5%, rgba(13, 148, 136, 0.09), transparent 65%),
+    radial-gradient(ellipse 750px 450px at 12% 10%, rgba(14, 116, 144, 0.07), transparent 60%),
+    linear-gradient(180deg, var(--atelier-canvas) 0%, var(--atelier-canvas-soft) 45%, var(--atelier-canvas) 100%);
+  background-attachment: fixed;
+  color: var(--atelier-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+}
+
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Smooth focus ring */
+:focus-visible {
+  outline: 2px solid var(--atelier-teal);
+  outline-offset: 2px;
+}
+
+/* Signature Architectural Surface Card */
+.atelier-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--atelier-border);
+  border-radius: 16px;
+  box-shadow: var(--atelier-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Executive Hero Visual Stage with Deep Sapphire Optical Fallback */
+.hero-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(125deg, #071426 0%, #0d2b45 52%, #0c4a55 100%);
+  box-shadow: var(--atelier-shadow-hero);
+}
+
+.hero-stage-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.46;
+  pointer-events: none;
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-stage-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(7, 19, 36, 0.92) 0%, rgba(10, 29, 52, 0.78) 55%, rgba(8, 51, 68, 0.62) 100%);
+  pointer-events: none;
+}
+
+/* Luminous Glass Metric Cell inside Hero Stage */
+.hero-metric {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+}
+
+.hero-metric:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* Tactile Form Inputs */
+.atelier-input {
+  width: 100%;
+  background: var(--atelier-surface-soft);
+  border: 1px solid var(--atelier-slate-300);
+  border-radius: 10px;
+  padding: 0.575rem 0.85rem;
+  font-size: 0.875rem;
+  color: var(--atelier-ink);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.atelier-input:focus {
+  background: var(--atelier-surface);
+  border-color: var(--atelier-teal);
+  box-shadow: 0 0 0 3.5px rgba(13, 148, 136, 0.14);
+  outline: none;
+}
+
+/* Keep the phone's width independent of .atelier-input { width: 100% }.
+   minmax(0, 1fr) lets the name fit inside the narrow reception panel. */
+.referring-doctor-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.referring-doctor-fields > .atelier-input {
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .referring-doctor-fields {
+    grid-template-columns: minmax(0, 1fr) 9rem;
+  }
+}
+
+/* Tactile Modality Selector Tiles */
+.modality-tile {
+  border: 1.5px solid var(--atelier-slate-200);
+  background: var(--atelier-surface-soft);
+  border-radius: 12px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.modality-tile:hover {
+  border-color: var(--atelier-slate-400);
+  background: var(--atelier-surface);
+  transform: translateY(-1px);
+}
+
+.modality-tile.is-selected {
+  border-color: var(--atelier-teal);
+  background: linear-gradient(180deg, var(--atelier-teal-tint) 0%, var(--atelier-surface) 100%);
+  box-shadow: 0 8px 20px -12px rgba(13, 148, 136, 0.45), 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+/* Tactile Payment Method Buttons */
+.pay-chip {
+  border: 1px solid #dbe2ea;
+  background: var(--atelier-surface-soft);
+  border-radius: 10px;
+  transition: all 150ms ease;
+}
+
+.pay-chip:hover {
+  border-color: var(--atelier-slate-400);
+  background: var(--atelier-surface);
+}
+
+.pay-chip.is-selected {
+  background: var(--atelier-sapphire);
+  color: var(--atelier-surface);
+  border-color: var(--atelier-sapphire);
+  box-shadow: 0 6px 16px -8px rgba(11, 31, 58, 0.5);
+}
+
+/* Executive Primary Action Button */
+.btn-atelier-primary {
+  background: linear-gradient(135deg, var(--atelier-teal) 0%, var(--atelier-teal-deep) 55%, #0c5f63 100%);
+  color: var(--atelier-surface);
+  border-radius: 11px;
+  box-shadow: 0 10px 24px -10px rgba(13, 148, 136, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease, filter 160ms ease;
+}
+
+.btn-atelier-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 14px 28px -10px rgba(13, 148, 136, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.btn-atelier-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-atelier-sapphire {
+  background: linear-gradient(135deg, var(--atelier-sapphire) 0%, #143258 100%);
+  color: var(--atelier-surface);
+  border-radius: 11px;
+  box-shadow: 0 10px 22px -12px rgba(11, 31, 58, 0.55);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.btn-atelier-sapphire:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+/* Doctor Reading-Room Dark Mode (Scoped Cleanly via Semantic Variables) */
+body.reading-room-dark {
+  background-color: var(--atelier-ink-abyss);
+  background-image:
+    radial-gradient(ellipse 900px 500px at 80% 0%, rgba(13, 148, 136, 0.14), transparent 65%),
+    radial-gradient(ellipse 700px 400px at 15% 15%, rgba(30, 64, 175, 0.12), transparent 60%),
+    linear-gradient(180deg, var(--atelier-ink-abyss) 0%, #0b1526 100%);
+  color: var(--atelier-slate-200);
+}
+
+body.reading-room-dark .doc-topbar {
+  background: rgba(11, 22, 40, 0.9);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+body.reading-room-dark .doc-topbar-brand {
+  color: var(--atelier-surface-soft);
+}
+
+body.reading-room-dark .doc-nav-link {
+  color: var(--atelier-slate-400);
+}
+
+body.reading-room-dark .doc-nav-link:hover {
+  color: var(--atelier-surface-soft);
+}
+
+body.reading-room-dark .doc-nav-active {
+  color: var(--atelier-teal-bright);
+  border-color: var(--atelier-teal-bright);
+}
+
+body.reading-room-dark .doc-auth-name {
+  color: var(--atelier-surface-soft);
+}
+
+body.reading-room-dark .doc-auth-role {
+  color: var(--atelier-slate-400);
+}
+
+body.reading-room-dark #risLogoutBtn {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+}
+
+body.reading-room-dark #risLogoutBtn:hover {
+  background: rgba(244, 63, 94, 0.28);
+  color: #ffe4e6;
+}
+
+body.reading-room-dark .doc-surface {
+  background: #0f1c30;
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.65);
+}
+
+body.reading-room-dark .doc-surface-sub {
+  background: var(--atelier-ink);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+body.reading-room-dark .doc-text-primary {
+  color: var(--atelier-slate-100);
+}
+
+body.reading-room-dark .doc-text-muted {
+  color: var(--atelier-slate-400);
+}
+
+body.reading-room-dark .doc-input {
+  background: #091322;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--atelier-slate-100);
+}
+
+body.reading-room-dark .doc-tool-btn {
+  background: var(--atelier-navy-deep);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--atelier-slate-200);
+}
+
+body.reading-room-dark .doc-tool-btn:hover {
+  background: #1d3557;
+}
+
+body.reading-room-dark .doc-editor-wrap {
+  background: #0a1423;
+}
+
+body.reading-room-dark .doc-editor-wrap .report-editor {
+  color: var(--atelier-slate-200);
+}
+
+body.reading-room-dark .doc-editor-wrap .report-editor h2,
+body.reading-room-dark .doc-editor-wrap .report-editor h3 {
+  color: #5eead4;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+body.reading-room-dark .doc-tpl-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Tactile Drag & Drop Upload Zone */
+.dropzone-atelier {
+  border: 2px dashed var(--atelier-slate-300);
+  background: linear-gradient(180deg, var(--atelier-surface-soft) 0%, var(--atelier-slate-100) 100%);
+  border-radius: 14px;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease;
+}
+
+.dropzone-atelier:hover {
+  border-color: var(--atelier-teal);
+  background: linear-gradient(180deg, var(--atelier-teal-tint) 0%, var(--atelier-surface-soft) 100%);
+}
+
+.dropzone-atelier.is-dragover {
+  border-color: var(--atelier-teal);
+  background: var(--atelier-teal-tint);
+  transform: scale(1.006);
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.16);
+}
+
+body.reading-room-dark .dropzone-atelier {
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(15, 28, 48, 0.7);
+}
+
+body.reading-room-dark .dropzone-atelier:hover,
+body.reading-room-dark .dropzone-atelier.is-dragover {
+  border-color: var(--atelier-teal-bright);
+  background: rgba(13, 148, 136, 0.14);
+}
+
+/* Subtle custom scrollbars */
+.ris-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.ris-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ris-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}
+.ris-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+/* Rich Text Radiology Report Editor & Rendered Report Typography */
+.report-editor,
+.report-rendered {
+  direction: ltr;
+  text-align: left;
+  font-family: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--atelier-slate-900);
+}
+
+.report-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--atelier-slate-400);
+  pointer-events: none;
+}
+
+.report-editor h2,
+.report-rendered h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--atelier-sapphire);
+  margin-top: 16px;
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid var(--atelier-slate-200);
+  padding-bottom: 4px;
+}
+
+.report-editor h3,
+.report-rendered h3 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--atelier-teal-deep);
+  margin-top: 16px;
+  margin-bottom: 5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.report-editor p,
+.report-rendered p {
+  margin-bottom: 9px;
+}
+
+.report-editor ul,
+.report-rendered ul {
+  list-style-type: disc;
+  padding-left: 22px;
+  margin-bottom: 10px;
+}
+
+.report-editor ol,
+.report-rendered ol {
+  list-style-type: decimal;
+  padding-left: 22px;
+  margin-bottom: 10px;
+}
+
+.report-editor li,
+.report-rendered li {
+  margin-bottom: 4px;
+}
+
+/* Toast animations (compositor-only) */
+.ris-toast {
+  transform: translateY(10px) scale(0.98);
+  opacity: 0;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ris-toast.ris-toast-visible {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+/* Print-only root container stays hidden on screen */
+#printHost {
+  display: none;
+}
+
+/* ─── Thermal Receipt Styling (Preview & 80mm Print) ─── */
+.thermal-receipt-sheet {
+  width: 76mm;
+  max-width: 100%;
+  margin: 0 auto;
+  background: var(--atelier-surface);
+  color: #000000;
+  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 12px 10px;
+  direction: rtl;
+}
+
+.thermal-receipt-sheet.is-58mm {
+  width: 56mm;
+  font-size: 10.5px;
+  line-height: 1.38;
+  padding: 8px 6px;
+}
+
+.thermal-receipt-sheet .receipt-divider {
+  border-top: 1px dashed var(--atelier-slate-700);
+  margin: 8px 0;
+}
+
+/* ─── Standard Printer Wide Receipts (A4 Split 2-Copy & A5 Single Half) ─── */
+.a4-receipt-page {
+  width: 210mm;
+  height: 297mm;
+  margin: 0 auto;
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  direction: rtl;
+  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 5mm 10mm;
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.a4-receipt-half {
+  height: 138mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.a5-receipt-page {
+  width: 210mm;
+  min-height: 148mm;
+  margin: 0 auto;
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  direction: rtl;
+  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  padding: 7mm 10mm;
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.receipt-cut-divider {
+  position: relative;
+  height: 9mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1mm 0;
+}
+
+.receipt-cut-divider::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1.5px dashed var(--atelier-slate-500);
+}
+
+.receipt-cut-divider span {
+  position: relative;
+  z-index: 1;
+  background: var(--atelier-surface);
+  padding: 0 12px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--atelier-slate-600);
+  letter-spacing: 0.01em;
+}
+
+.wide-receipt-card {
+  width: 100%;
+  height: 100%;
+  border: 1.5px solid var(--atelier-sapphire);
+  border-radius: 10px;
+  padding: 9px 14px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--atelier-surface);
+}
+
+.wide-receipt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.wide-receipt-table td {
+  padding: 4.5px 8px;
+  border: 1px solid var(--atelier-slate-300);
+  vertical-align: middle;
+}
+
+.wide-receipt-table td.lbl {
+  background: var(--atelier-slate-100);
+  color: var(--atelier-navy);
+  font-weight: 700;
+  width: 17%;
+  white-space: nowrap;
+}
+
+.wide-receipt-table td.val {
+  color: var(--atelier-slate-900);
+  font-weight: 600;
+  width: 33%;
+}
+
+/* ─── Microsoft Word A4 Desk & Alamal Scan Official A4 Sheet ─── */
+.word-desk-canvas {
+  background: #d8dee7;
+  background-image: radial-gradient(rgba(15, 59, 104, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+body.reading-room-dark .word-desk-canvas {
+  background: #0c1524;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Stacked Multi-Page A4 Document Container (Preview, Print & PDF) */
+.alamal-a4-document {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+/* Harmonized Alamal Scan A4 Stationery (Clean Coded Structure + Authentic Center Identity) */
+.alamal-a4-sheet {
+  position: relative;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  background: var(--atelier-surface);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  color: var(--atelier-slate-900);
+  box-shadow: var(--atelier-shadow-panel);
+  border: 1px solid var(--atelier-slate-300);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  direction: ltr;
+  font-family: 'Times New Roman', 'Segoe UI', Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+/* Discrete Paginated A4 Sheet (exact 210mm x 297mm for Print & PDF) */
+.alamal-a4-sheet.alamal-a4-page {
+  height: 297mm;
+  min-height: 297mm;
+  max-height: 297mm;
+  overflow: hidden;
+}
+
+/* A5 Report / Prescription Sheet (148mm x 210mm) */
+.alamal-a4-sheet.is-paper-a5 {
+  width: 148mm;
+  min-height: 210mm;
+}
+
+.alamal-a4-sheet.alamal-a4-page.is-paper-a5 {
+  width: 148mm;
+  height: 210mm;
+  min-height: 210mm;
+  max-height: 210mm;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-a4-inner {
+  padding: 8mm 10mm 5mm 10mm;
+}
+
+.alamal-a4-sheet.is-paper-a5 .report-editor,
+.alamal-a4-sheet.is-paper-a5 .report-rendered {
+  font-size: 13px;
+  line-height: 1.58;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-dual-footer-qr {
+  padding: 4px 6px 4px 8mm;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-dual-footer-qr-frame {
+  width: 36px;
+  height: 36px;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-footer-band-top,
+.alamal-a4-sheet.is-paper-a5 .alamal-footer-band-bottom {
+  padding: 3.5px 8mm 3.5px 10px;
+  font-size: 10px;
+}
+
+/* Expandable Live Doctor Word Editor (Unbounded vertical growth, zero clipping) */
+.alamal-a4-sheet.is-live-editor {
+  height: auto;
+  min-height: 297mm;
+  max-height: none;
+  overflow: visible;
+}
+
+.alamal-a4-sheet.is-live-editor.is-paper-a5 {
+  min-height: 210mm;
+}
+
+.alamal-a4-sheet.is-live-editor .alamal-custom-letterhead-bg {
+  height: 297mm;
+}
+
+.alamal-a4-sheet.is-live-editor.is-paper-a5 .alamal-custom-letterhead-bg {
+  height: 210mm;
+}
+
+.alamal-a4-sheet.is-live-editor.is-overflowing {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.28), 0 18px 45px -16px rgba(15, 23, 42, 0.35);
+}
+
+.alamal-a4-sheet.is-live-editor.is-single-page-ok {
+  border-color: var(--atelier-teal);
+}
+
+.alamal-a4-sheet .report-editor[data-single-page="1"] p,
+.alamal-a4-sheet .report-rendered [data-single-page="1"] p {
+  margin-bottom: 3px;
+}
+
+.alamal-a4-sheet .report-editor[data-single-page="1"] h2,
+.alamal-a4-sheet .report-editor[data-single-page="1"] h3,
+.alamal-a4-sheet .report-rendered [data-single-page="1"] h2,
+.alamal-a4-sheet .report-rendered [data-single-page="1"] h3 {
+  margin: 7px 0 3px;
+}
+
+/* Visual Page-Break Separators inside Live Doctor Editor
+   Each separator renders a stacked-page edge: a clear gap between pages,
+   a drop shadow under the upper page's bottom edge, a solid page-edge line,
+   and a centred page-number label — so a long report reads as discrete A4
+   pages like Word rather than one continuous unbounded sheet. */
+.live-page-break-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.live-page-break-line {
+  position: absolute;
+  left: -10px;
+  right: -10px;
+  height: 16px;
+  /* Transparent gap separates the upper page from the lower page. */
+  background:
+    linear-gradient(to bottom,
+      rgba(15, 23, 42, 0.16) 0px,
+      rgba(15, 23, 42, 0.16) 1px,
+      transparent 1px,
+      transparent 16px);
+  /* Soft shadow above the gap simulates the upper page's lifted bottom edge. */
+  box-shadow: 0 -6px 10px -4px var(--atelier-border-strong), 0 2px 6px rgba(15, 23, 42, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.live-page-break-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1px;
+  border-top: 1px solid var(--atelier-border-strong);
+}
+
+.live-page-break-label {
+  position: relative;
+  transform: translateY(-50%);
+  background: var(--atelier-surface);
+  color: var(--atelier-teal-deep);
+  border: 1px solid var(--atelier-teal-glow);
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  direction: rtl;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+
+/* Automatic Multi-Page Numbering Bar (only rendered when totalPages > 1) */
+.a4-page-number-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 5px;
+  margin-top: 6px;
+  border-top: 1px dashed var(--atelier-slate-300);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--atelier-slate-600);
+  font-family: 'IBM Plex Mono', 'Segoe UI', sans-serif;
+  flex-shrink: 0;
+}
+
+.alamal-a4-sheet .arabic-text {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  direction: rtl;
+}
+
+/* Balanced, generous clinical report layout margins */
+.alamal-a4-inner {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12mm 15mm 7mm 15mm;
+  box-sizing: border-box;
+}
+
+/* Full-bleed uploaded A4 Custom Letterhead layer (renders crisply in Screen, Print & html2canvas PDF) */
+.alamal-a4-sheet.is-custom-letterhead {
+  background: var(--atelier-surface);
+}
+
+.alamal-custom-letterhead-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Interactive Margin Guide Overlays inside Admin Live Preview */
+.letterhead-margin-guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'IBM Plex Mono', 'Cairo Variable', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--atelier-teal-deep);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.letterhead-margin-guide-top {
+  top: 0;
+  border-bottom: 1.5px dashed var(--atelier-teal);
+}
+
+.letterhead-margin-guide-bottom {
+  bottom: 0;
+  border-top: 1.5px dashed var(--atelier-teal);
+}
+
+/* Subtle authentic center emblem watermark */
+.alamal-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.055;
+  padding-bottom: 14mm;
+}
+
+/* Authentic dual-tone stacked footer bar (Ocean Teal var(--atelier-info-blue) + Deep Navy var(--atelier-navy) + Facebook QR) */
+.alamal-dual-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  background: var(--atelier-navy);
+  direction: ltr;
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.alamal-dual-footer-qr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px 5px 12mm;
+  background: linear-gradient(180deg, var(--atelier-info-blue) 0%, var(--atelier-info-blue) 50%, var(--atelier-navy) 50%, var(--atelier-navy) 100%);
+  flex-shrink: 0;
+}
+
+.alamal-dual-footer-qr-frame {
+  width: 48px;
+  height: 48px;
+  background: var(--atelier-surface);
+  border-radius: 4px;
+  padding: 2px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.alamal-dual-footer-bands {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.alamal-footer-band-top {
+  flex: 1;
+  background: var(--atelier-info-blue);
+  color: var(--atelier-surface);
+  padding: 5px 12mm 5px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  direction: rtl;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.alamal-footer-band-bottom {
+  flex: 1;
+  background: var(--atelier-navy);
+  color: var(--atelier-surface);
+  padding: 5px 12mm 5px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  direction: rtl;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.alamal-a4-sheet .report-editor,
+.alamal-a4-sheet .report-rendered {
+  background: transparent !important;
+  color: var(--atelier-slate-900);
+}
+
+.alamal-a4-sheet .report-editor h2,
+.alamal-a4-sheet .report-rendered h2 {
+  color: var(--atelier-navy);
+  border-color: var(--atelier-slate-300);
+}
+
+.alamal-a4-sheet .report-editor h3,
+.alamal-a4-sheet .report-rendered h3 {
+  color: var(--atelier-navy);
+}
+
+/* Legacy class alias for print preview modal compatibility */
+.a4-report-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  direction: ltr;
+  font-family: 'Times New Roman', 'Segoe UI', Arial, sans-serif;
+}
+
+.a4-report-sheet .arabic-text {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  direction: rtl;
+}
+
+/* Mini-Word Ribbon Toolbar Controls */
+.word-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 29px;
+  min-width: 29px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--atelier-slate-200);
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-800);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.word-toolbar-btn:hover {
+  background: var(--atelier-slate-100);
+  border-color: var(--atelier-slate-300);
+}
+
+.word-toolbar-btn.is-active {
+  background: #e0f2fe;
+  border-color: var(--atelier-info-blue);
+  color: var(--atelier-navy);
+}
+
+select.word-toolbar-btn {
+  display: inline-block;
+  line-height: 27px;
+}
+
+.word-color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--atelier-border-strong);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.word-color-swatch:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px rgba(0, 103, 148, 0.25);
+}
+
+body.reading-room-dark .word-toolbar-btn {
+  background: var(--atelier-navy-deep);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--atelier-slate-200);
+}
+
+body.reading-room-dark .word-toolbar-btn:hover {
+  background: #1d3557;
+}
+
+body.reading-room-dark .word-toolbar-btn.is-active {
+  background: #164e63;
+  border-color: #38bdf8;
+  color: var(--atelier-surface);
+}
+
+/* ─── Dedicated Print Media Rules ─── */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    background: var(--atelier-surface) !important;
+    background-image: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+  }
+
+  body > *:not(#printHost) {
+    display: none !important;
+  }
+
+  #printHost {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.print-mode-receipt .thermal-receipt-sheet {
+    width: 72mm !important;
+    padding: 2mm !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.print-mode-receipt-58 .thermal-receipt-sheet,
+  body.print-mode-receipt-58 .thermal-receipt-sheet.is-58mm {
+    width: 52mm !important;
+    padding: 1.5mm !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.print-mode-receipt-a4 .a4-receipt-page {
+    width: 210mm !important;
+    height: 297mm !important;
+    max-height: 297mm !important;
+    overflow: hidden !important;
+    margin: 0 auto !important;
+    padding: 5mm 10mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  body.print-mode-receipt-a5 .a5-receipt-page {
+    width: 210mm !important;
+    height: 148mm !important;
+    max-height: 148mm !important;
+    overflow: hidden !important;
+    margin: 0 auto !important;
+    padding: 7mm 10mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  body.print-mode-report .alamal-a4-document,
+  body.print-mode-report-a5 .alamal-a4-document {
+    gap: 0 !important;
+    display: block !important;
+  }
+
+  /* Report sheet: never clip or force a single fixed page. Let long reports flow
+     naturally onto page 2 / 3 ... while the header + signature block stay intact. */
+  body.print-mode-report .alamal-a4-sheet,
+  body.print-mode-report .a4-report-sheet {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    height: auto !important;
+    max-height: none !important;
+    max-width: none !important;
+    margin: 0 auto !important;
+    background: var(--atelier-surface) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.print-mode-report-a5 .alamal-a4-sheet,
+  body.print-mode-report-a5 .a4-report-sheet {
+    width: 148mm !important;
+    min-height: 210mm !important;
+    height: auto !important;
+    max-height: none !important;
+    max-width: none !important;
+    margin: 0 auto !important;
+    background: var(--atelier-surface) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Report body may split across pages; header / metadata / signature never split. */
+  body.print-mode-report .alamal-a4-sheet .report-rendered,
+  body.print-mode-report .a4-report-sheet .report-rendered,
+  body.print-mode-report-a5 .alamal-a4-sheet .report-rendered,
+  body.print-mode-report-a5 .a4-report-sheet .report-rendered {
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+    overflow-wrap: anywhere;
+  }
+
+  body.print-mode-report .alamal-a4-sheet .lh-header,
+  body.print-mode-report .alamal-a4-sheet table.lh-meta,
+  body.print-mode-report .alamal-a4-sheet .lh-footer,
+  body.print-mode-report .alamal-a4-sheet .report-signature-block,
+  body.print-mode-report-a5 .alamal-a4-sheet .lh-header,
+  body.print-mode-report-a5 .alamal-a4-sheet table.lh-meta,
+  body.print-mode-report-a5 .alamal-a4-sheet .lh-footer,
+  body.print-mode-report-a5 .alamal-a4-sheet .report-signature-block {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  body.print-mode-report .alamal-a4-document > .alamal-a4-sheet:last-child,
+  body.print-mode-report #printHost > .alamal-a4-sheet:last-child,
+  body.print-mode-report-a5 .alamal-a4-document > .alamal-a4-sheet:last-child,
+  body.print-mode-report-a5 #printHost > .alamal-a4-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  body.print-mode-report .alamal-a4-sheet::after,
+  body.print-mode-report .letterhead-margin-guide,
+  body.print-mode-report .live-page-break-overlay,
+  body.print-mode-report-a5 .alamal-a4-sheet::after,
+  body.print-mode-report-a5 .letterhead-margin-guide,
+  body.print-mode-report-a5 .live-page-break-overlay {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ris-toast,
+  .atelier-card,
+  .hero-metric,
+  .modality-tile,
+  .btn-atelier-primary,
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   OFFICIAL DIGITAL LETTERHEAD (shared by live editor · print · preview · PDF)
+   Palette: Teal var(--atelier-teal-deep) · Navy var(--atelier-slate-800) · Meta grid var(--atelier-slate-300) / var(--atelier-surface-soft)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.alamal-a4-sheet {
+  font-family: 'Inter Variable', 'IBM Plex Sans', 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Arial, sans-serif;
+  border-color: var(--atelier-slate-400);
+}
+
+.alamal-a4-inner {
+  padding: 13mm 17mm 8mm 17mm;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-a4-inner {
+  padding: 9mm 11mm 6mm 11mm;
+}
+
+/* Header */
+.lh-header {
+  margin-bottom: 4.5mm;
+  flex-shrink: 0;
+}
+
+.lh-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6mm;
+}
+
+.lh-brand-en {
+  display: flex;
+  align-items: center;
+  gap: 3.5mm;
+  min-width: 0;
+}
+
+.lh-logo {
+  width: 17mm;
+  height: 17mm;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lh-logo svg {
+  width: 100%;
+  height: 100%;
+}
+
+.lh-name-en {
+  font-family: 'Inter Variable', 'IBM Plex Sans', 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Arial, sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--atelier-slate-800);
+  line-height: 1.2;
+}
+
+.lh-sub-en {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--atelier-teal-deep);
+  margin-top: 2px;
+}
+
+.lh-brand-ar {
+  text-align: right;
+  min-width: 0;
+}
+
+.lh-name-ar {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--atelier-slate-800);
+  line-height: 1.35;
+}
+
+.lh-tagline {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--atelier-teal-deep);
+  line-height: 1.5;
+  margin-top: 1px;
+}
+
+/* Double thin rule: teal + navy */
+.lh-rule {
+  margin-top: 3.2mm;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2px;
+}
+
+.lh-rule-a {
+  display: block;
+  height: 2px;
+  background: var(--atelier-teal-deep);
+}
+
+.lh-rule-b {
+  display: block;
+  height: 0.8px;
+  background: var(--atelier-slate-800);
+}
+
+/* Patient & examination metadata grid */
+table.lh-meta {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin-bottom: 4mm;
+  border: 1px solid var(--atelier-slate-300);
+  background: var(--atelier-surface-soft);
+  flex-shrink: 0;
+}
+
+.lh-meta-cell {
+  border: 1px solid var(--atelier-slate-300);
+  padding: 5px 9px 6px;
+  vertical-align: top;
+}
+
+.lh-meta-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--atelier-slate-600);
+  line-height: 1.3;
+}
+
+.lh-meta-label .arabic-text {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.lh-meta-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--atelier-slate-900);
+  margin-top: 2px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.lh-meta-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.lh-meta-exam .lh-meta-value {
+  color: var(--atelier-teal-deep);
+}
+
+.lh-meta-muted {
+  color: var(--atelier-slate-500);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.lh-mono {
+  font-family: 'IBM Plex Mono', 'Consolas', monospace;
+  letter-spacing: 0.01em;
+}
+
+/* Report title */
+.lh-report-title {
+  text-align: center;
+  margin: 0 0 3.5mm;
+  flex-shrink: 0;
+}
+
+.lh-report-title span {
+  display: inline-block;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--atelier-slate-800);
+  padding: 0 4mm 2px;
+  border-bottom: 2px solid var(--atelier-teal-deep);
+}
+
+/* Watermark: center logo, opacity 0.05 */
+.alamal-watermark {
+  opacity: 0.05;
+  padding-bottom: 10mm;
+}
+
+.alamal-watermark .lh-watermark-img,
+.alamal-watermark svg {
+  width: 105mm;
+  height: 105mm;
+  max-width: 62%;
+  object-fit: contain;
+}
+
+/* Report typography: 14.5px · line-height 1.7 */
+.alamal-a4-sheet .report-editor,
+.alamal-a4-sheet .report-rendered {
+  font-family: 'Inter Variable', 'IBM Plex Sans', 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Arial, sans-serif;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--atelier-slate-900);
+}
+
+.alamal-a4-sheet .report-editor [dir="rtl"],
+.alamal-a4-sheet .report-rendered [dir="rtl"] {
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+}
+
+.alamal-a4-sheet .report-editor p,
+.alamal-a4-sheet .report-rendered p {
+  margin-bottom: 7px;
+}
+
+/* FINDINGS / IMPRESSION / RECOMMENDATION section headings */
+.alamal-a4-sheet .report-editor h2,
+.alamal-a4-sheet .report-rendered h2 {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--atelier-slate-800);
+  margin: 14px 0 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--atelier-slate-300);
+}
+
+.alamal-a4-sheet .report-editor h3,
+.alamal-a4-sheet .report-rendered h3 {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--atelier-teal-deep);
+  margin: 14px 0 5px;
+  padding: 2px 0 2px 9px;
+  border-left: 3px solid var(--atelier-teal-deep);
+  line-height: 1.5;
+}
+
+.alamal-a4-sheet .report-editor h3[dir="rtl"],
+.alamal-a4-sheet .report-rendered h3[dir="rtl"] {
+  border-left: 0;
+  border-right: 3px solid var(--atelier-teal-deep);
+  padding: 2px 9px 2px 0;
+}
+
+.alamal-a4-sheet .report-editor > :first-child,
+.alamal-a4-sheet .report-rendered > :first-child {
+  margin-top: 0;
+}
+
+.alamal-a4-sheet.is-paper-a5 .report-editor,
+.alamal-a4-sheet.is-paper-a5 .report-rendered {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* Doctor signature + digital stamp (end of report, right above the footer) */
+.report-signature-block.is-unsigned {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.report-signature-block.is-signed {
+  margin-top: auto;
+  padding-top: 5mm;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 6mm;
+  flex-shrink: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.lh-sign-meta {
+  font-size: 9.5px;
+  line-height: 1.55;
+  color: var(--atelier-slate-500);
+  max-width: 45%;
+}
+
+.lh-sign-meta-title {
+  font-weight: 800;
+  color: var(--atelier-teal-deep);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lh-sign-main {
+  display: flex;
+  align-items: center;
+  gap: 4mm;
+}
+
+.lh-stamp {
+  width: 25mm;
+  height: 25mm;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 118, 110, 0.85);
+  box-shadow: inset 0 0 0 2.5px var(--atelier-surface), inset 0 0 0 3.4px rgba(15, 118, 110, 0.7);
+  color: var(--atelier-teal-deep);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transform: rotate(-10deg);
+  font-family: 'Inter Variable', 'Cairo Variable', 'Segoe UI', Arial, sans-serif;
+  line-height: 1.15;
+  padding: 3mm;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.lh-stamp-top {
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lh-stamp-mid {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  margin: 1.5px 0;
+  padding: 1px 3px;
+  border-top: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+}
+
+.lh-stamp-date {
+  font-size: 7px;
+  font-weight: 700;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.lh-sign-text {
+  text-align: center;
+  min-width: 52mm;
+}
+
+.lh-sign-script {
+  font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive;
+  font-size: 21px;
+  color: #1e3a8a;
+  line-height: 1.1;
+  opacity: 0.9;
+  white-space: nowrap;
+  margin: 0 auto;
+}
+
+.lh-sign-line {
+  border-bottom: 1.2px solid var(--atelier-slate-800);
+  margin: 2px 0 3px;
+}
+
+.lh-sign-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--atelier-slate-800);
+}
+
+.lh-sign-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--atelier-slate-600);
+}
+
+.alamal-a4-sheet.is-paper-a5 .lh-stamp { width: 19mm; height: 19mm; padding: 2mm; }
+.alamal-a4-sheet.is-paper-a5 .lh-sign-text { min-width: 38mm; }
+.alamal-a4-sheet.is-paper-a5 .lh-sign-script { font-size: 16px; }
+.alamal-a4-sheet.is-paper-a5 .lh-sign-meta { font-size: 8px; }
+
+/* Footer: one clean divider, address, phones, and optional contact QR. */
+.alamal-dual-footer.lh-footer {
+  background: var(--atelier-surface);
+  border-top: 1.2px solid var(--atelier-teal-deep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6mm;
+  padding: 2.5mm 17mm 3mm;
+  min-height: 22mm;
+  box-sizing: border-box;
+  color: var(--atelier-slate-800);
+}
+
+.lh-footer-qr {
+  display: flex;
+  align-items: center;
+  gap: 2.5mm;
+  flex-shrink: 0;
+}
+
+.lh-footer-qr img {
+  width: 17mm;
+  height: 17mm;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.lh-footer-qr-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--atelier-slate-600);
+  line-height: 1.4;
+  max-width: 42mm;
+  overflow-wrap: anywhere;
+}
+
+/* On custom or preprinted stationery only the configured contact QR is added. */
+.contact-qr-overlay {
+  position: absolute;
+  z-index: 3;
+  left: 10mm;
+  bottom: 4mm;
+  direction: ltr;
+  background: white;
+  padding: 1mm;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.lh-footer-contact {
+  margin-left: auto;
+  text-align: right;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--atelier-slate-700);
+  min-width: 0;
+}
+
+.lh-footer-center {
+  font-weight: 800;
+  color: var(--atelier-slate-800);
+  font-size: 11.5px;
+}
+
+.lh-footer-center span {
+  font-family: 'Inter Variable', 'Cairo Variable', 'Segoe UI', Arial, sans-serif;
+  font-weight: 700;
+  color: var(--atelier-teal-deep);
+}
+
+.lh-footer-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  direction: rtl;
+}
+
+.lh-footer-line svg {
+  color: var(--atelier-teal-deep);
+  flex-shrink: 0;
+}
+
+.lh-footer-phones {
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.alamal-a4-sheet.is-paper-a5 .alamal-dual-footer.lh-footer {
+  padding: 2mm 11mm 2.5mm;
+  min-height: 17mm;
+}
+
+.alamal-a4-sheet.is-paper-a5 .lh-footer-qr img { width: 13mm; height: 13mm; }
+.alamal-a4-sheet.is-paper-a5 .lh-footer-contact { font-size: 9px; }
+
+/* Paginated print/PDF sheets: 15-20 mm margins and room for the footer */
+.configured-sheet:not(.is-preprinted):not(.is-custom-letterhead) {
+  --number-bottom: 23.5mm;
+}
+
+.configured-sheet:not(.is-preprinted):not(.is-custom-letterhead) .alamal-a4-inner {
+  padding: 15mm 17mm 30mm;
+}
+
+.configured-sheet.is-paper-a5:not(.is-preprinted):not(.is-custom-letterhead) {
+  --number-bottom: 18mm;
+}
+
+.configured-sheet.is-paper-a5:not(.is-preprinted):not(.is-custom-letterhead) .alamal-a4-inner {
+  padding: 10mm 11mm 23mm;
+}
+
+/* Pre-printed paper: header, footer, watermark never render */
+.alamal-a4-sheet.is-preprinted .lh-header,
+.alamal-a4-sheet.is-preprinted .alamal-watermark,
+.alamal-a4-sheet.is-preprinted .alamal-dual-footer {
+  display: none !important;
+}
+
+@media print {
+  .alamal-a4-sheet .lh-header,
+  .alamal-a4-sheet table.lh-meta,
+  .alamal-a4-sheet .lh-footer,
+  .alamal-a4-sheet .lh-rule-a,
+  .alamal-a4-sheet .lh-rule-b {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DOCTOR WORKSTATION — full-width 2-column layout
+   [ fixed 260px case sidebar (right, RTL) | editor workspace with centered paper ]
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+body.doctor-workstation {
+  min-height: 100vh;
+  background: var(--atelier-slate-200);
+  background-image: none;
+}
+
+.doc-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--atelier-surface);
+  border-bottom: 1.5px solid var(--atelier-slate-400);
+}
+
+.doc-topbar-inner {
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.doc-topbar-inner > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body.doctor-workstation .doc-topbar-brand { color: var(--atelier-slate-800); }
+body.doctor-workstation .doc-nav-link { color: var(--atelier-slate-700); border-bottom: 2px solid transparent; }
+body.doctor-workstation .doc-nav-link:hover { color: var(--atelier-teal-deep); }
+body.doctor-workstation .doc-nav-active { color: var(--atelier-teal-deep); border-bottom: 2.5px solid var(--atelier-teal-deep); }
+
+.doc-topbar-chip {
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 9px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface-soft);
+  color: var(--atelier-slate-800);
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.doc-topbar-chip:hover { background: var(--atelier-surface); border-color: var(--atelier-teal-deep); }
+.doc-topbar-chip.is-solid { background: var(--atelier-teal-deep); border-color: var(--atelier-teal-deep); color: var(--atelier-surface); }
+.doc-topbar-chip.is-solid:hover { background: var(--atelier-teal-dark); }
+
+.doc-shell {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(100vh - 52px);
+  overflow-x: hidden;
+}
+
+.doc-sidebar {
+  width: 260px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--atelier-ink);
+  color: var(--atelier-slate-100);
+  border-left: 1.5px solid var(--atelier-slate-800);
+  overflow: hidden;
+}
+
+.doc-sidebar .worklist-item { padding: 10px 12px; }
+
+.doc-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: var(--atelier-surface);
+}
+
+.doc-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  color: var(--atelier-surface);
+  background: linear-gradient(90deg, var(--atelier-teal-deep), #4338ca);
+  flex-shrink: 0;
+}
+
+.doc-alert-banner.hidden { display: none; }
+
+.doc-case-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 16px;
+  min-height: 40px;
+  background: var(--atelier-surface-soft);
+  border-bottom: 1.5px solid var(--atelier-slate-300);
+  flex-shrink: 0;
+}
+
+.doc-case-strip .doc-text-primary { color: var(--atelier-slate-900); }
+.doc-case-strip .doc-text-muted { color: var(--atelier-slate-700); }
+
+.doc-toolbar-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  max-width: 100%;
+  background: var(--atelier-surface);
+  border-bottom: 1.5px solid var(--atelier-slate-300);
+  flex-shrink: 0;
+}
+
+.doc-workspace-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0;
+  transition: grid-template-columns 180ms ease;
+}
+
+.doc-workspace-body.is-panel-open {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.doc-workspace-body .word-desk-canvas {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+  background: var(--atelier-slate-300);
+}
+
+.doc-side-panel {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--atelier-surface);
+  border-right: 1.5px solid var(--atelier-slate-400);
+  overflow: hidden;
+}
+
+.doc-workspace-body.is-panel-open .doc-side-panel { display: flex; }
+
+.doc-actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--atelier-surface-soft);
+  border-top: 1.5px solid var(--atelier-slate-400);
+  flex-shrink: 0;
+}
+
+.doc-sig-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--atelier-slate-700);
+}
+
+.doc-sig-field input {
+  width: min(200px, 100%);
+  height: 34px;
+  padding: 0 10px;
+  border: 1.5px solid var(--atelier-slate-600);
+  border-radius: 9px;
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.doc-sig-field input:focus { outline: none; border-color: var(--atelier-teal-deep); box-shadow: var(--atelier-focus-ring-teal); }
+
+.doc-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 9px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-800);
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.doc-action-btn:hover:not(:disabled) { border-color: var(--atelier-teal-deep); color: var(--atelier-teal-deep); }
+.doc-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.doc-action-btn.is-navy { background: var(--atelier-slate-800); border-color: var(--atelier-slate-800); color: var(--atelier-surface); }
+.doc-action-btn.is-navy:hover:not(:disabled) { background: var(--atelier-slate-900); color: var(--atelier-surface); }
+.doc-action-btn.is-sign { border-color: var(--atelier-teal-deep); color: var(--atelier-teal-deep); background: var(--atelier-teal-tint); }
+.doc-action-btn.is-sign.is-active { background: var(--atelier-teal-deep); color: var(--atelier-surface); }
+.doc-action-btn.is-sign.is-active:hover:not(:disabled) { background: var(--atelier-teal-dark); color: var(--atelier-surface); }
+
+.doc-approve-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 22px;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 10px;
+  border: 0;
+  background: var(--atelier-teal-deep);
+  color: var(--atelier-surface);
+  box-shadow: 0 6px 16px -8px rgba(15, 118, 110, 0.7);
+  white-space: nowrap;
+  transition: background-color 140ms ease;
+}
+
+.doc-approve-btn:hover:not(:disabled) { background: var(--atelier-teal-dark); }
+.doc-approve-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.doc-tpl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 29px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-800);
+  white-space: nowrap;
+}
+
+.doc-tpl-btn:hover { border-color: var(--atelier-teal-deep); color: var(--atelier-teal-deep); }
+.doc-tpl-btn.is-primary { background: var(--atelier-teal-deep); border-color: var(--atelier-teal-deep); color: var(--atelier-surface); }
+.doc-tpl-btn.is-primary:hover { background: var(--atelier-teal-dark); color: var(--atelier-surface); }
+
+.doc-quick-heading {
+  height: 29px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border-radius: 7px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface-soft);
+  color: var(--atelier-slate-800);
+  white-space: nowrap;
+}
+
+.doc-quick-heading:hover { background: var(--atelier-surface); border-color: var(--atelier-slate-800); }
+.doc-quick-heading.is-teal { color: var(--atelier-teal-deep); border-color: #5eead4; background: var(--atelier-teal-tint); }
+
+/* The live editor sheet: always centered, generous, no wasted space */
+#paperScaleOuter { margin: 0 auto; }
+#liveAlamalA4Sheet { margin: 0 auto; }
+
+.paper-signature-slot.is-filled { margin-top: auto; }
+.paper-signature-slot.is-filled .report-signature-block.is-signed { margin-top: 0; }
+
+/* PDF attachment cards */
+.pdf-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 1.5px solid var(--atelier-slate-400);
+  border-radius: 11px;
+  background: var(--atelier-surface);
+}
+
+.pdf-card-icon {
+  width: 34px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--atelier-danger);
+  color: var(--atelier-surface);
+  font: 800 10px 'IBM Plex Mono', monospace;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  flex-shrink: 0;
+  clip-path: polygon(0 0, 72% 0, 100% 22%, 100% 100%, 0 100%);
+}
+
+.pdf-card-body { min-width: 0; flex: 1; }
+.pdf-card-name { font-size: 12px; font-weight: 800; color: var(--atelier-slate-900); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pdf-card-meta { font-size: 10.5px; color: var(--atelier-slate-600); font-family: 'IBM Plex Mono', monospace; margin-top: 1px; }
+.pdf-card-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+
+.pdf-card-open {
+  display: inline-block;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 7px;
+  background: var(--atelier-slate-800);
+  color: var(--atelier-surface);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pdf-card-open:hover { background: var(--atelier-teal-deep); }
+
+.pdf-card-del {
+  padding: 2px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  color: var(--atelier-danger);
+  border: 1px solid #fecaca;
+  background: var(--atelier-surface);
+}
+
+.pdf-card-del:hover { background: #fef2f2; }
+
+/* Templates modal */
+.tpl-modal-panel {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--atelier-surface);
+  border: 1.5px solid var(--atelier-slate-400);
+  border-radius: 16px;
+  box-shadow: var(--atelier-shadow-overlay);
+  overflow: hidden;
+}
+
+.tpl-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1.5px solid var(--atelier-slate-300);
+  background: var(--atelier-surface-soft);
+}
+
+.tpl-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-800);
+  font-weight: 800;
+}
+
+.tpl-close:hover { border-color: var(--atelier-danger); color: var(--atelier-danger); }
+
+.tpl-form { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1.5px solid var(--atelier-slate-300); }
+.tpl-form-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+.tpl-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 800; color: var(--atelier-slate-800); }
+
+.tpl-field input,
+.tpl-field select,
+.tpl-mini-input {
+  height: 38px;
+  padding: 0 11px;
+  border: 1.5px solid var(--atelier-slate-600);
+  border-radius: 9px;
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tpl-mini-input { height: 32px; font-size: 12.5px; }
+
+.tpl-field input:focus,
+.tpl-field select:focus,
+.tpl-mini-input:focus { outline: none; border-color: var(--atelier-teal-deep); box-shadow: var(--atelier-focus-ring-teal); }
+
+.tpl-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--atelier-slate-800); }
+.tpl-check.hidden { display: none; }
+.tpl-hint { font-size: 12px; color: var(--atelier-slate-700); background: var(--atelier-slate-100); border: 1px solid var(--atelier-slate-300); border-radius: 8px; padding: 6px 10px; }
+
+.tpl-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 18px; }
+.tpl-list { flex: 1; min-height: 140px; overflow-y: auto; padding: 0 18px 16px; display: flex; flex-direction: column; gap: 7px; }
+.tpl-empty { padding: 26px; text-align: center; font-size: 12.5px; color: var(--atelier-slate-600); border: 1.5px dashed var(--atelier-slate-400); border-radius: 10px; }
+
+.tpl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--atelier-slate-300);
+  border-radius: 10px;
+  background: var(--atelier-surface);
+}
+
+.tpl-row.is-editing { border-color: var(--atelier-teal-deep); background: var(--atelier-teal-tint); }
+
+.tpl-mod {
+  min-width: 46px;
+  text-align: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font: 800 10.5px 'IBM Plex Mono', monospace;
+  background: var(--atelier-slate-800);
+  color: var(--atelier-surface);
+  flex-shrink: 0;
+}
+
+.tpl-row-body { min-width: 0; flex: 1; }
+.tpl-row-title { font-size: 13px; font-weight: 800; color: var(--atelier-slate-900); }
+.tpl-row-snippet { font-size: 11px; color: var(--atelier-slate-600); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 1px; }
+.tpl-row-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+.tpl-act {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border-radius: 7px;
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface);
+  color: var(--atelier-slate-800);
+}
+
+.tpl-act:hover { border-color: var(--atelier-slate-800); }
+.tpl-act.is-insert { background: var(--atelier-teal-deep); border-color: var(--atelier-teal-deep); color: var(--atelier-surface); }
+.tpl-act.is-del { color: var(--atelier-danger); border-color: #fca5a5; }
+.tpl-act.is-del:hover { background: #fef2f2; }
+
+/* Reading-room dark mode support for the new workstation */
+body.reading-room-dark.doctor-workstation { background: var(--atelier-ink-abyss); }
+body.reading-room-dark .doc-topbar { background: var(--atelier-ink); border-color: var(--atelier-slate-800); }
+body.reading-room-dark .doc-topbar-chip { background: var(--atelier-navy-deep); color: var(--atelier-slate-200); border-color: var(--atelier-slate-700); }
+body.reading-room-dark .doc-workspace,
+body.reading-room-dark .doc-toolbar-wrap,
+body.reading-room-dark .doc-side-panel { background: #0e1a2e; border-color: var(--atelier-slate-800); }
+body.reading-room-dark .doc-case-strip,
+body.reading-room-dark .doc-actionbar { background: var(--atelier-ink); border-color: var(--atelier-slate-800); }
+body.reading-room-dark .doc-case-strip .doc-text-primary { color: var(--atelier-slate-100); }
+body.reading-room-dark .doc-case-strip .doc-text-muted { color: var(--atelier-slate-300); }
+body.reading-room-dark .doc-workspace-body .word-desk-canvas { background: #050b16; }
+body.reading-room-dark .doc-action-btn,
+body.reading-room-dark .doc-tpl-btn,
+body.reading-room-dark .doc-quick-heading { background: var(--atelier-navy-deep); color: var(--atelier-slate-200); border-color: var(--atelier-slate-700); }
+body.reading-room-dark .doc-sig-field { color: var(--atelier-slate-300); }
+body.reading-room-dark .doc-sig-field input { background: var(--atelier-navy-deep); color: var(--atelier-slate-100); border-color: var(--atelier-slate-600); }
+body.reading-room-dark .pdf-card { background: var(--atelier-navy-deep); border-color: var(--atelier-slate-700); }
+body.reading-room-dark .pdf-card-name { color: var(--atelier-slate-100); }
+body.reading-room-dark .pdf-card-meta { color: var(--atelier-slate-400); }
+
+@media (max-width: 1023px) {
+  .doc-shell { grid-template-columns: 1fr; height: auto; overflow: visible; width: 100%; }
+  .doc-sidebar { width: 100%; min-width: 0; max-height: 420px; border-left: 0; }
+  .doc-workspace { min-height: 100vh; }
+  .doc-workspace-body,
+  .doc-workspace-body.is-panel-open { grid-template-columns: 1fr; }
+  .doc-workspace-body .word-desk-canvas { padding: 12px; min-height: 70vh; }
+  .doc-side-panel { border-right: 0; border-top: 1.5px solid var(--atelier-slate-400); max-height: 560px; }
+  .doc-topbar-inner { height: auto; flex-wrap: wrap; padding: 6px 10px; gap: 8px; }
+  .tpl-form-grid { grid-template-columns: 1fr; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   HIGH-CONTRAST THEME — reception (index.html) & admin (admin.html)
+   bg var(--atelier-slate-200) · cards var(--atelier-surface) + 1.5px var(--atelier-slate-400) · text var(--atelier-slate-900) / var(--atelier-slate-700) · inputs 1.5px var(--atelier-slate-600)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+html:has(body.theme-hc),
+body.theme-hc {
+  background: var(--atelier-slate-200);
+  background-image: none;
+  color: var(--atelier-slate-900);
+}
+
+body.theme-hc .atelier-card,
+body.theme-hc .admin-tabs-bar,
+body.theme-hc main .bg-white.rounded-2xl,
+body.theme-hc main .bg-white.rounded-xl.border,
+body.theme-hc main .bg-white.border {
+  background: var(--atelier-surface);
+  border: 1.5px solid var(--atelier-slate-400) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+body.theme-hc [class*="border-slate-100"],
+body.theme-hc [class*="border-slate-200"] {
+  border-color: var(--atelier-slate-400) !important;
+}
+
+body.theme-hc [class*="divide-slate-100"] > * + *,
+body.theme-hc [class*="divide-slate-200"] > * + * {
+  border-color: var(--atelier-slate-300) !important;
+}
+
+/* Text: primary var(--atelier-slate-900), secondary var(--atelier-slate-700) (dark hero/overlay areas excluded) */
+body.theme-hc .text-slate-900,
+body.theme-hc .text-slate-800 { color: var(--atelier-slate-900) !important; }
+
+body.theme-hc .text-slate-700:not(.hero-stage *),
+body.theme-hc .text-slate-600:not(.hero-stage *),
+body.theme-hc .text-slate-500:not(.hero-stage *) { color: var(--atelier-slate-700) !important; }
+
+body.theme-hc .text-slate-400:not(.hero-stage *):not([class*="bg-slate-9"] *):not([class*="bg-[#0"] *) { color: var(--atelier-slate-600) !important; }
+
+/* Tables */
+body.theme-hc main table {
+  border-collapse: collapse;
+}
+
+body.theme-hc main table thead th,
+body.theme-hc main table thead tr {
+  background: var(--atelier-slate-100);
+  color: var(--atelier-slate-900) !important;
+  font-weight: 800;
+}
+
+body.theme-hc main table thead th {
+  border-bottom: 1.5px solid var(--atelier-slate-400);
+}
+
+body.theme-hc main table tbody td {
+  color: var(--atelier-slate-900);
+  border-bottom: 1px solid var(--atelier-slate-300);
+}
+
+body.theme-hc main table tbody tr:hover td {
+  background: var(--atelier-surface-soft);
+}
+
+/* Inputs: 1.5px var(--atelier-slate-600) and slightly larger text */
+body.theme-hc .atelier-input,
+body.theme-hc main input[type="text"],
+body.theme-hc main input[type="search"],
+body.theme-hc main input[type="number"],
+body.theme-hc main input[type="tel"],
+body.theme-hc main input[type="date"],
+body.theme-hc main input[type="email"],
+body.theme-hc main input[type="password"],
+body.theme-hc main select,
+body.theme-hc main textarea,
+body.theme-hc [role="dialog"] input[type="text"],
+body.theme-hc [role="dialog"] input[type="tel"],
+body.theme-hc [role="dialog"] select,
+body.theme-hc [role="dialog"] textarea {
+  border: 1.5px solid var(--atelier-slate-600) !important;
+  background-color: var(--atelier-surface);
+  color: var(--atelier-slate-900);
+  font-size: 0.95rem;
+}
+
+body.theme-hc .atelier-input:focus,
+body.theme-hc main input:focus,
+body.theme-hc main select:focus,
+body.theme-hc main textarea:focus {
+  border-color: var(--atelier-teal-deep) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.2);
+  outline: none;
+}
+
+body.theme-hc ::placeholder { color: var(--atelier-slate-500); opacity: 1; }
+
+body.theme-hc label { color: var(--atelier-slate-800); }
+
+/* Admin tabs: clear inactive borders, solid active tab */
+.admin-tab-btn {
+  border: 1.5px solid var(--atelier-slate-400);
+  background: var(--atelier-surface-soft);
+  color: var(--atelier-slate-800);
+  font-weight: 700;
+}
+
+.admin-tab-btn[aria-selected="true"],
+.admin-tab-btn.is-active {
+  background: var(--atelier-teal-deep) !important;
+  border-color: var(--atelier-teal-deep) !important;
+  color: var(--atelier-surface) !important;
+}
+
+.admin-tab-btn:focus-visible { outline: 3px solid var(--atelier-slate-800); outline-offset: 2px; }
+
+/* Reception: WhatsApp to referring doctor */
+.btn-wa-referring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  border-radius: 8px;
+  background: #16a34a;
+  border: 1.5px solid #15803d;
+  color: var(--atelier-surface);
+  white-space: nowrap;
+  transition: background-color 140ms ease;
+}
+
+.btn-wa-referring:hover { background: #15803d; }
+.btn-wa-referring:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-wa-referring svg { width: 14px; height: 14px; flex-shrink: 0; }
+.btn-wa-referring.is-lg { padding: 9px 14px; font-size: 13px; border-radius: 10px; }
+
+.wa-ref-panel {
+  border: 1.5px solid #86efac;
+  background: #f0fdf4;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+/* Keep toasts clear of the doctor's bottom action bar (approve button) */
+body.doctor-workstation #risToastContainer {
+  bottom: 76px;
+}
+#paperScaleOuter { direction: ltr; }
+#paperScaleOuter > #paperScaleInner { transform-origin: top left; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DEVELOPER PROMO & SUPPORT BANNER — golden capsule (login / reception / doctor)
+   Self-contained & responsive via container queries; never printed.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.mk-promo-wrap {
+  container-type: inline-size;
+  container-name: mkpromo;
+  width: 100%;
+  direction: rtl;
+}
+
+.mk-promo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #F59E0B 0%, #FDE047 50%, #F59E0B 100%);
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25);
+  border: 1px solid rgba(180, 83, 9, 0.18);
+  font-family: 'Cairo Variable', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  text-align: right;
+  line-height: 1.3;
+  color: var(--atelier-slate-900);
+}
+
+.mk-promo-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: var(--atelier-slate-800);
+  color: #FBBF24;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  direction: ltr;
+  box-shadow: inset 0 0 0 2px rgba(251, 191, 36, 0.28);
+}
+
+.mk-promo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mk-promo-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  color: #78350F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-promo-eyebrow bdi { font-family: 'Inter Variable', 'Cairo Variable', sans-serif; font-weight: 800; letter-spacing: 0.2px; }
+
+.mk-promo-title {
+  font-size: 15.5px;
+  font-weight: 900;
+  color: var(--atelier-slate-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-promo-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #422006;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-promo-btn,
+.mk-promo-btn:visited {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: 9999px;
+  background: var(--atelier-slate-800);
+  color: var(--atelier-surface);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+  transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mk-promo-btn:hover {
+  background: var(--atelier-slate-900);
+  color: #FDE047;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.32);
+}
+
+.mk-promo-btn:focus-visible {
+  outline: 3px solid var(--atelier-slate-900);
+  outline-offset: 2px;
+}
+
+.mk-promo-btn-arrow { display: block; width: 1.05em; height: 1.05em; flex: 0 0 auto; }
+
+/* Medium containers (mobile phones, narrow columns) */
+@container mkpromo (max-width: 420px) {
+  .mk-promo { gap: 9px; padding: 6px; }
+  .mk-promo-icon { width: 38px; height: 38px; font-size: 13px; }
+  .mk-promo-eyebrow { font-size: 10.5px; }
+  .mk-promo-title { font-size: 14px; }
+  .mk-promo-sub { font-size: 11px; }
+  .mk-promo-btn { padding: 8px 13px; font-size: 12px; gap: 4px; }
+}
+
+/* Very narrow containers (doctor 260px sidebar, small phones):
+   two-row capsule — icon stays on the right, the button drops under the text */
+@container mkpromo (max-width: 300px) {
+  .mk-promo {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "icon text" "icon btn";
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 6px;
+    padding: 9px 12px 9px 16px;
+  }
+  .mk-promo-icon { grid-area: icon; width: 36px; height: 36px; font-size: 12.5px; }
+  .mk-promo-text { grid-area: text; }
+  .mk-promo-eyebrow { font-size: 10.5px; }
+  .mk-promo-title { font-size: 14px; }
+  .mk-promo-sub { font-size: 10.5px; }
+  .mk-promo-btn { grid-area: btn; justify-self: start; padding: 6px 13px; font-size: 11.5px; gap: 4px; }
+}
+
+/* Placement helpers */
+.mk-promo-wrap.is-centered { max-width: 640px; margin-inline: auto; }
+.doc-sidebar .mk-promo-wrap { flex: 0 0 auto; padding: 10px; box-sizing: border-box; border-top: 1px solid var(--atelier-slate-800); background: #08111f; }
+
+@media print {
+  .mk-promo-wrap,
+  .mk-promo { display: none !important; }
+}
+
+/* Row action dropdown (details/summary) — hide default marker */
+.actions-dropdown summary {
+  -webkit-details-marker: none;
+  list-style: none;
+}
+.actions-dropdown summary::-webkit-details-marker {
+  display: none;
+}
+.actions-dropdown > summary::before {
+  content: none;
+}
+
+/* Guided report workspace: editing → attachments → one immutable final PDF. */
+[hidden], .doc-action-btn.hidden { display: none !important; }
+.workflow-steps { display:flex; align-items:center; flex-wrap:wrap; gap:18px; padding:14px 22px; border-top:1px solid var(--atelier-slate-300); background:#eaf5f3; color:var(--atelier-teal-dark); font-size:13px; font-weight:700; }
+.workflow-steps span { display:flex; align-items:center; gap:8px; }
+.workflow-steps b { display:grid; place-items:center; width:25px; height:25px; border:1px solid #99c9c2; border-radius:50%; background:white; }
+.workflow-steps small { margin-inline-start:auto; font-weight:400; }
+.workflow-more { position:relative; }
+.workflow-more summary { cursor:pointer; padding:10px; font-weight:700; color:var(--atelier-slate-600); }
+.workflow-more-body { position:absolute; inset-inline-end:0; bottom:100%; width:280px; padding:12px; background:white; border:1px solid var(--atelier-slate-300); border-radius:14px; box-shadow:0 15px 45px #0b1f3a26; z-index:35; display:grid; gap:8px; }
+.workflow-overlay { position:fixed; inset:0; background:#071426b8; backdrop-filter:blur(5px); z-index:80; display:grid; place-items:center; padding:18px; }
+.workflow-dialog { background:var(--atelier-surface); color:var(--atelier-sapphire); width:min(700px,100%); max-height:94vh; overflow:auto; border:1px solid var(--atelier-slate-300); border-radius:22px; box-shadow:0 30px 100px #0005; }
+.workflow-dialog-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:20px 24px; background:#0b253c; color:var(--atelier-surface); }
+.workflow-eyebrow { color:#7de0ce; font-size:11px; }
+.workflow-dialog-head h2 { font-size:20px; font-weight:800; margin-top:5px; }
+.workflow-dialog-head button { font-size:28px; width:38px; border-radius:10px; background:#ffffff14; }
+.workflow-patient { padding:20px 24px 0; display:flex; flex-direction:column; gap:5px; }
+.workflow-patient span { font-size:12px; color:var(--atelier-slate-500); }
+.workflow-choices { display:grid; grid-template-columns:1fr 1fr; padding:24px; gap:16px; }
+.workflow-choices button { border:1px solid var(--atelier-slate-300); border-radius:16px; padding:24px; display:flex; flex-direction:column; gap:12px; text-align:start; transition:background .2s,border-color .2s; }
+.workflow-choices button:hover, .workflow-choices button:focus-visible { background:var(--atelier-teal-tint); border-color:var(--atelier-teal); outline:2px solid var(--atelier-teal-glow); }
+.workflow-choice-icon { font-family:Georgia,serif; font-size:28px; color:var(--atelier-teal-deep); }
+.workflow-choices small { color:var(--atelier-slate-500); line-height:1.8; }
+.workflow-note { padding:0 24px 24px; font-size:12px; color:var(--atelier-slate-600); }
+.workflow-wide { width:min(1200px,100%); height:94vh; display:flex; flex-direction:column; overflow:hidden; }
+.workflow-review-info { padding:10px 20px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:12px; background:#edf7f5; }
+.workflow-preview { flex:1; min-height:120px; background:#dbe3eb; display:flex; flex-direction:column; overflow:hidden; }
+.workflow-preview-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 14px; background:#eef4f8; border-bottom:1px solid var(--atelier-slate-300); flex-wrap:wrap; }
+.workflow-preview-bar p { margin:0; font-size:12px; color:var(--atelier-slate-600); }
+.workflow-preview-pages { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; align-items:center; gap:18px; }
+.workflow-preview-pages .alamal-a4-document { gap:18px; }
+/* Frozen-PDF review pages (canvas per page) shown at true paper width. */
+.workflow-preview-pages .print-page { width:var(--page-width,210mm); max-width:100%; background:white; box-shadow:0 5px 24px #0b1f3a26; }
+.workflow-preview-pages .print-page canvas { display:block; width:100%; height:auto; }
+.workflow-review-footer { padding:14px 20px; display:grid; gap:8px; font-size:13px; }
+.workflow-review-footer small { color:var(--atelier-slate-500); font-size:11px; }
+.workflow-review-footer [role=alert] { color:var(--atelier-danger); }
+.workflow-review-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.workflow-review-actions a { color:var(--atelier-teal-deep); text-decoration:underline; }
+.workflow-review-footer input { accent-color:var(--atelier-teal-deep); }
+@media (max-width:639px) { .workflow-overlay { padding:8px; } .workflow-choices { grid-template-columns:1fr; padding:16px; } .workflow-dialog-head { padding:14px; } .workflow-steps { gap:9px; padding:12px; font-size:11px; } .workflow-steps small { display:none; } }
+
+.wa-cloud-panel { display:grid; gap:10px; margin-top:16px; padding:14px; border:1px solid #99c9c2; border-radius:14px; background:var(--atelier-teal-tint); color:#134e4a; font-size:12px; }
+.wa-cloud-panel label { display:block; line-height:1.8; }
+.wa-cloud-panel button { padding:10px 16px; border-radius:10px; font-weight:700; }
+.wa-cloud-panel button:disabled { opacity:.5; cursor:not-allowed; }
+.wa-cloud-panel ul { max-height:90px; overflow:auto; font-size:11px; }
+
+.wa-recipient-dialog { max-height:92vh; overflow-y:auto; }
+
+.workflow-word-guide { padding:12px 22px; background:#eff6ff; border-bottom:1px solid #bfdbfe; color:#1e3a8a; font-size:12px; line-height:1.9; }
+.workflow-word-guide span { display:block; font-size:11px; color:var(--atelier-slate-600); }
+
+/* Archive-first manual WhatsApp Web sharing. No connection/token UI needed. */
+.wa-share-overlay { position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:16px; background:#071426b8; backdrop-filter:blur(4px); }
+.wa-share-dialog { width:min(1120px,100%); max-height:94vh; display:flex; flex-direction:column; overflow:hidden; border-radius:20px; background:var(--atelier-surface); color:var(--atelier-sapphire); box-shadow:0 30px 100px #0005; }
+.wa-share-header { padding:18px 24px; background:#0b3b35; color:var(--atelier-surface); display:flex; justify-content:space-between; gap:16px; align-items:center; }
+.wa-share-header small { color:var(--atelier-teal-glow); font-size:11px; }
+.wa-share-header h2 { font-size:21px; font-weight:800; }
+.wa-share-header p { font-size:12px; margin-top:4px; }
+.wa-share-header button { width:36px; font-size:28px; background:#ffffff18; border-radius:9px; }
+.wa-share-body { display:grid; grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr); overflow:auto; min-height:0; }
+.wa-share-controls { padding:20px; display:grid; gap:10px; font-size:13px; }
+.wa-share-controls label { display:grid; gap:6px; font-weight:700; }
+.wa-share-controls select,.wa-share-controls input,.wa-share-controls textarea { width:100%; border:1px solid var(--atelier-slate-400); border-radius:9px; padding:9px 12px; background:var(--atelier-surface); color:var(--atelier-slate-900); font:inherit; font-weight:400; }
+.wa-share-controls :is(input,select,textarea):focus-visible { outline:2px solid var(--atelier-teal); outline-offset:2px; }
+.wa-share-controls textarea { resize:vertical; }
+.wa-share-muted { font-size:11px; color:var(--atelier-slate-500); line-height:1.8; }
+.wa-share-account { padding:12px; border-radius:12px; background:#ecfdf5; border:1px solid #a7f3d0; font-size:12px; line-height:1.8; }
+.wa-share-account a { display:inline-block; color:#047857; text-decoration:underline; font-weight:700; margin-top:5px; }
+.wa-share-instructions { list-style:decimal; padding-inline-start:20px; color:var(--atelier-slate-600); font-size:12px; line-height:1.9; }
+.wa-share-controls summary { cursor:pointer; font-size:12px; }
+.wa-share-history { max-height:90px; overflow:auto; font-size:11px; color:var(--atelier-slate-500); }
+.wa-share-file { display:flex; flex-direction:column; padding:16px; gap:10px; background:#e9eef3; min-height:480px; }
+.wa-share-file-head { display:grid; gap:5px; font-size:13px; }
+.wa-share-file-head span { font-size:11px; overflow-wrap:anywhere; }
+.wa-share-file-head a { font-size:12px; color:var(--atelier-teal-deep); text-decoration:underline; }
+.wa-share-file iframe { flex:1; min-height:380px; width:100%; border:1px solid var(--atelier-slate-300); border-radius:10px; background:var(--atelier-surface); }
+.wa-share-file > p { padding:40px 12px; font-size:13px; text-align:center; color:var(--atelier-slate-500); }
+.wa-share-footer { padding:14px 20px; border-top:1px solid var(--atelier-slate-300); background:var(--atelier-surface-soft); display:grid; gap:10px; }
+.wa-share-footer p { font-size:12px; line-height:1.8; }
+.wa-share-footer > div { display:flex; flex-wrap:wrap; gap:8px; }
+.wa-share-footer .btn-atelier-primary { padding:9px 16px; border-radius:9px; font-size:13px; font-weight:700; }
+.wa-share-dialog button:disabled { opacity:.5; cursor:not-allowed; }
+@media (max-width:700px) { .wa-share-overlay { padding:7px; } .wa-share-body { grid-template-columns:minmax(0,1fr); } .wa-share-file { min-height:300px; } .wa-share-file iframe { min-height:300px; } .wa-share-header { padding:14px 18px; } }
+
+/* ── Multi-Item Visit tabs + worklist chips (doctor workstation) ────────── */
+.visit-tab-btn { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:10px; border:1.5px solid #94a3b8; background:#fff; color:#0f172a; font-size:13px; font-weight:800; cursor:pointer; transition:all .15s ease; max-width:100%; }
+.visit-tab-btn:hover { border-color:#0f766e; background:#ecfdf5; }
+.visit-tab-btn.is-active { background:#0f766e; border-color:#0f766e; color:#fff; box-shadow:0 2px 8px rgba(15,118,110,.35); }
+.visit-tab-btn .visit-tab-no { font-family:monospace; font-weight:900; opacity:.75; }
+.visit-tab-btn .visit-tab-name { font-size:14px; font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:260px; }
+.visit-tab-btn .visit-tab-type { font-family:monospace; font-size:10.5px; font-weight:800; padding:1px 6px; border-radius:6px; background:rgba(15,118,110,.12); }
+.visit-tab-btn.is-active .visit-tab-type { background:rgba(255,255,255,.2); }
+.visit-tab-btn .visit-tab-status { font-size:12px; font-weight:900; }
+.visit-tab-btn.is-done .visit-tab-status { color:#059669; }
+.visit-tab-btn.is-active.is-done .visit-tab-status { color:#a7f3d0; }
+.visit-chip-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.visit-chip { font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.visit-chip.is-own { background:#ccfbf1; border-color:#14b8a6; color:#0f766e; font-weight:900; }

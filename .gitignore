@@ -1,0 +1,42 @@
+node_modules/
+/.env
+/.env.*
+!/.env.example
+/uploads/
+/public/uploads/
+/backups/
+/logs/
+/dist/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.pre-restore.bak
+.restore-*.db*
+
+# Full-restore staging, journal and automatic safety snapshots contain patient data.
+*.pre-restore-full.zip
+*.pre-restore-full.zip.*.tmp
+.ris-full-restore-journal.json*
+.ris-restore-*
+.ris-previous-*
+
+# Local preview/test data and generated caches (never patient/demo data in Git).
+/.cache/
+# Storage bootstrap: the administrator's data-location pointer and the marker
+# that proves a data root once held live medical data. Never commit either.
+/.medcore/
+.medcore-data-root.json
+desktop-listener/node-path.txt
+desktop-listener/dist/
+
+# Local developer-only license signing CLI, MK customer store & private keys (never ship to clients).
+scripts/generate-license.js
+vendor-portal/customers.json
+vendor-portal/keys/
+*.private.pem
+*.priv.key
+
+
