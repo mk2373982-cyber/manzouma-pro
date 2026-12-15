@@ -162,8 +162,174 @@
     return csrfLoading;
   }
 
+  // ─── Offline Mutation Queue & Live Connection Monitor ──────────────────────
+  const OFFLINE_QUEUE_KEY = 'ris_offline_mutation_queue_v1';
+  let connectionOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+  let flushingOfflineQueue = false;
+  let connectionMonitorBound = false;
+
+  function generateIdempotencyKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `idm-${crypto.randomUUID()}`;
+    }
+    return `idm-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function readOfflineQueue() {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeOfflineQueue(items) {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items.slice(0, 50)));
+    } catch (_) {}
+  }
+
+  function isRetrySafeOfflineMutation(method, url, rawBody, explicitFlag) {
+    if (explicitFlag === true) return true;
+    if (explicitFlag === false) return false;
+    const pathOnly = String(url || '').split('?')[0];
+    if (method === 'PUT' && /^\/api\/studies\/\d+\/status$/.test(pathOnly)) return true;
+    if (method === 'POST' && /^\/api\/patients\/\d+\/medical-record\/notes$/.test(pathOnly)) return true;
+    if (method === 'PUT' && /^\/api\/studies\/\d+\/report$/.test(pathOnly)) {
+      const status = rawBody && typeof rawBody === 'object' ? rawBody.status : '';
+      return status !== 'completed';
+    }
+    return false;
+  }
+
+  function updateConnectionBadge() {
+    if (typeof document === 'undefined') return;
+    const badge = document.getElementById('risConnectionBadge');
+    if (!badge) return;
+    const pendingCount = readOfflineQueue().length;
+    if (connectionOnline) {
+      badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200';
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>${pendingCount > 0 ? `متصل · جارٍ مزامنة (${pendingCount})` : 'متصل'}</span>`;
+    } else {
+      badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-800 border-amber-300';
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>انقطع الاتصال — يتم الحفظ محلياً${pendingCount > 0 ? ` (${pendingCount})` : ''}</span>`;
+    }
+  }
+
+  function ensureConnectionBadge() {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('risConnectionBadge')) {
+      updateConnectionBadge();
+      return;
+    }
+    const host = document.getElementById('risAuthBar') || document.querySelector('header nav') || document.querySelector('header');
+    if (!host) return;
+    const badge = document.createElement('span');
+    badge.id = 'risConnectionBadge';
+    badge.setAttribute('role', 'status');
+    badge.setAttribute('aria-live', 'polite');
+    host.prepend(badge);
+    updateConnectionBadge();
+  }
+
+  function setConnectionStatus(online) {
+    const wasOffline = !connectionOnline;
+    connectionOnline = Boolean(online);
+    updateConnectionBadge();
+    if (connectionOnline && (wasOffline || readOfflineQueue().length > 0)) {
+      void flushOfflineQueue();
+    }
+  }
+
+  async function flushOfflineQueue() {
+    if (flushingOfflineQueue || !connectionOnline) return { flushed: 0, remaining: readOfflineQueue().length };
+    const queue = readOfflineQueue();
+    if (!queue.length) return { flushed: 0, remaining: 0 };
+
+    flushingOfflineQueue = true;
+    let flushed = 0;
+    const remaining = [];
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const item = queue[i];
+        try {
+          await apiFetch(item.url, {
+            method: item.method,
+            body: item.body !== null ? JSON.parse(item.body) : undefined,
+            headers: { 'X-Idempotency-Key': item.id },
+            _fromOfflineQueue: true
+          });
+          flushed += 1;
+        } catch (err) {
+          if (!err || !err.status) {
+            // Still offline: preserve this and all subsequent items in FIFO order
+            remaining.push(...queue.slice(i));
+            connectionOnline = false;
+            break;
+          }
+          // Non-network 4xx error: drop poison item so queue doesn't jam forever
+        }
+      }
+      writeOfflineQueue(remaining);
+      updateConnectionBadge();
+      if (flushed > 0) {
+        showToast(`تمت مزامنة ${flushed} عملية محفوظة محلياً بنجاح بعد عودة الاتصال.`, 'success', 4000);
+      }
+    } finally {
+      flushingOfflineQueue = false;
+    }
+    return { flushed, remaining: remaining.length };
+  }
+
+  function getStudyWaitMinutes(study) {
+    if (!study || !['waiting', 'in_review'].includes(study.status)) return 0;
+    const raw = (study.status === 'in_review' && study.sent_to_doctor_at) ? study.sent_to_doctor_at : study.created_at;
+    if (!raw) return 0;
+    const str = String(raw).trim();
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str) ? `${str.replace(' ', 'T')}Z` : str;
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return 0;
+    return Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  }
+
+  function renderWaitTimeBadge(study, { dark = false } = {}) {
+    const mins = getStudyWaitMinutes(study);
+    if (mins < 30) return '';
+    if (mins >= 60) {
+      const cls = dark
+        ? 'bg-rose-500/20 text-rose-200 border-rose-400/50 animate-pulse'
+        : 'bg-rose-100 text-rose-800 border-rose-300 animate-pulse';
+      return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold ${cls}" title="تجاوز وقت الانتظار 60 دقيقة">⏱ متأخر ${mins} د</span>`;
+    }
+    const cls = dark
+      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+      : 'bg-amber-100 text-amber-900 border-amber-300';
+    return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${cls}" title="تجاوز وقت الانتظار 30 دقيقة">⏱ انتظار ${mins} د</span>`;
+  }
+
+  function initConnectionMonitor() {
+    ensureConnectionBadge();
+    if (connectionMonitorBound || typeof window === 'undefined') return;
+    connectionMonitorBound = true;
+    window.addEventListener('online', () => setConnectionStatus(true));
+    window.addEventListener('offline', () => setConnectionStatus(false));
+    if (connectionOnline && readOfflineQueue().length > 0) {
+      void flushOfflineQueue();
+    }
+  }
+
   async function apiFetch(url, options = {}) {
-    const { skipAuthRedirect = false, csrfRetried = false, responseType = '', ...restOptions } = options || {};
+    const {
+      skipAuthRedirect = false,
+      csrfRetried = false,
+      responseType = '',
+      offlineQueue,
+      idempotencyKey = '',
+      _fromOfflineQueue = false,
+      ...restOptions
+    } = options || {};
     const config = {
       credentials: 'same-origin',
       ...restOptions,
@@ -177,6 +343,9 @@
     if (sameOrigin && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
       const token = await ensureCsrfToken();
       if (token) config.headers['X-CSRF-Token'] = token;
+      if (idempotencyKey && !config.headers['X-Idempotency-Key']) {
+        config.headers['X-Idempotency-Key'] = idempotencyKey;
+      }
       config.redirect = 'error'; // Never forward a session-bound token across redirects.
     }
     if (config.body && !(config.body instanceof FormData) && !(config.body instanceof Blob) && typeof config.body === 'object') {
@@ -192,6 +361,7 @@
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         response = await fetch(url, config);
+        if (!connectionOnline) setConnectionStatus(true);
         break;
       } catch (networkErr) {
         if (isPageUnloading || (networkErr && networkErr.name === 'AbortError')) {
@@ -202,6 +372,26 @@
         if (attempt < maxAttempts) {
           await new Promise((resolve) => setTimeout(resolve, 350));
           continue;
+        }
+        setConnectionStatus(false);
+        if (
+          !_fromOfflineQueue &&
+          sameOrigin &&
+          isRetrySafeOfflineMutation(method, url, restOptions.body, offlineQueue)
+        ) {
+          const key = config.headers['X-Idempotency-Key'] || generateIdempotencyKey();
+          const queue = readOfflineQueue();
+          queue.push({
+            id: key,
+            url,
+            method,
+            body: typeof config.body === 'string' ? config.body : null,
+            queuedAt: Date.now()
+          });
+          writeOfflineQueue(queue);
+          updateConnectionBadge();
+          showToast('انقطع الاتصال — تم حفظ التعديل محلياً وسيتم إرساله تلقائياً فور عودة الشبكة.', 'warning', 4500);
+          return { queued_offline: true, idempotency_key: key };
         }
         throw new Error('تعذر الاتصال بالخادم المحلي. تأكد من تشغيل السيرفر والاتصال بشبكة الواي فاي.');
       }
@@ -4088,6 +4278,7 @@
     }
 
     applyRoleNavAndAuthBar(user);
+    initConnectionMonitor();
 
     // Notify cleanly if redirected from a restricted page
     try {
@@ -4204,6 +4395,11 @@
     lookupCaseById,
     getPatientHistory,
     checkDuplicatePatient,
-    openPriorReportModal
+    openPriorReportModal,
+    initConnectionMonitor,
+    getOfflineQueue: readOfflineQueue,
+    flushOfflineQueue,
+    getStudyWaitMinutes,
+    renderWaitTimeBadge
   };
 })(window);

@@ -607,25 +607,35 @@
       return;
     }
 
-    els.duplicatePatientList.innerHTML = state.duplicateMatches.slice(0, 3).map((m) => `
+    els.duplicatePatientList.innerHTML = state.duplicateMatches.slice(0, 3).map((m) => {
+      const debt = Number(m.outstanding_debt) || 0;
+      const physioCount = Number(m.active_physio_packages) || 0;
+      const physioRem = Number(m.active_physio_remaining_sessions) || 0;
+      return `
       <div class="bg-white border border-amber-200/90 rounded-lg p-2.5 space-y-2">
         <div class="text-amber-950 leading-relaxed">
           هذا المريض مسجل مسبقاً برقم ملف
           <strong class="font-mono text-sm text-[#0B1F3A] mx-0.5">${RIS.escapeHtml(m.patient_code)}</strong>
           — <strong>${RIS.escapeHtml(m.full_name)}</strong>
           ${m.phone ? `<span class="font-mono text-slate-600 mx-1">(${RIS.escapeHtml(m.phone)})</span>` : ''}
-          <span class="text-teal-700 font-bold">· ${m.studies_count || 0} فحص سابق</span>
+          <span class="text-teal-700 font-bold">· ${m.studies_count || 0} زيارة سابقة</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          ${m.last_study_name ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">آخر فحص: ${RIS.escapeHtml(m.last_study_name)}${m.last_visit ? ` (${RIS.escapeHtml(RIS.formatDateEn(m.last_visit))})` : ''}</span>` : ''}
+          ${debt > 0 ? `<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-bold">مديونية متبقية: ${RIS.escapeHtml(RIS.formatCurrency(debt))}</span>` : ''}
+          ${physioCount > 0 ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold">باقة علاج طبيعي نشطة (متبقي ${physioRem} جلسة)</span>` : ''}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" data-dup-attach="${m.id}" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold transition-colors">
-            اضغط هنا لإضافة الفحص الجديد على ملفه (${RIS.escapeHtml(m.patient_code)})
+            استيراد بيانات المريض بضغطة واحدة (${RIS.escapeHtml(m.patient_code)})
           </button>
           <button type="button" data-dup-open="${m.id}" class="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold transition-colors">
             فتح الملف السابق
           </button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
     els.duplicatePatientAlert.classList.remove('hidden');
   }
 
@@ -939,6 +949,24 @@
   }
 
   function renderStudiesTable(rows = state.studies) {
+    const delayedCount = Array.isArray(rows)
+      ? rows.filter((r) => typeof RIS.getStudyWaitMinutes === 'function' && RIS.getStudyWaitMinutes(r) >= 30).length
+      : 0;
+    if (els.lastRefreshLabel) {
+      let delayPill = document.getElementById('receptionDelayCounter');
+      if (delayedCount > 0) {
+        if (!delayPill) {
+          delayPill = document.createElement('span');
+          delayPill.id = 'receptionDelayCounter';
+          els.lastRefreshLabel.parentNode?.insertBefore(delayPill, els.lastRefreshLabel);
+        }
+        delayPill.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300 animate-pulse';
+        delayPill.textContent = `⏱ حالات متأخرة: ${delayedCount}`;
+      } else if (delayPill) {
+        delayPill.remove();
+      }
+    }
+
     if (!Array.isArray(rows) || !rows.length) {
       els.studiesTableBody.innerHTML = `
         <tr>
@@ -995,6 +1023,7 @@
               <span class="text-xs font-bold text-teal-700 font-mono">${RIS.escapeHtml(s.modality)}</span>
               <span class="text-slate-300">·</span>
               <span class="text-[11px] font-mono ${imgCount > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'} tabular-nums">${imgCount} صور</span>
+              ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s) : ''}
               ${s.package_code ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[10px] font-mono font-bold text-teal-800">${RIS.escapeHtml(s.package_code)} (${RIS.escapeHtml(s.package_remaining_sessions ?? 0)}/${RIS.escapeHtml(s.package_total_sessions ?? 0)})</span>` : ''}
             </div>
             <div class="text-sm text-slate-800 font-semibold">${RIS.escapeHtml(s.study_name)}</div>

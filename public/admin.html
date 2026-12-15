@@ -156,6 +156,28 @@
       </div>
     </section>
 
+    <!-- Smart Operational & Financial Radar Card -->
+    <section id="adminSmartRadarCard" class="atelier-card p-6 space-y-4 border-amber-200/80">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display text-base font-extrabold text-[#0B1F3A] flex items-center gap-2">
+            <span>الرادار الذكي للإدارة</span>
+            <span id="smartRadarCountBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">0 تنبيه</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">رصد تلقائي للحالات المكتملة غير المسددة، الخصومات المرتفعة، باقات العلاج الطبيعي المعلقة، وعجز الورديات</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="smartRadarPeriod" aria-label="فترة الرادار الذكي" class="atelier-input text-xs py-1.5 px-2.5">
+            <option value="today">اليوم</option>
+            <option value="month">هذا الشهر</option>
+            <option value="all">الكل</option>
+          </select>
+          <button id="refreshSmartRadarBtn" type="button" class="btn-atelier-primary px-3 py-1.5 text-xs">تحديث الرادار</button>
+        </div>
+      </div>
+      <div id="smartRadarList" class="space-y-2 text-xs text-slate-600">جاري فحص التنبيهات الذكية...</div>
+    </section>
+
     <section class="atelier-card p-6 space-y-4">
       <div class="flex flex-wrap justify-between gap-3"><h2 class="font-bold">المديونيات والمتبقي لدى المرضى</h2>
         <form id="debtSearchForm" class="flex gap-2"><input id="debtSearch" aria-label="بحث المديونيات" placeholder="اسم / هاتف / كود" class="atelier-input"><button class="btn-atelier-primary px-4">بحث / تحديث</button></form></div>

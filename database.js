@@ -766,6 +766,17 @@ async function createExtensionTablesIfNeeded() {
       await run('ALTER TABLE studies ADD COLUMN images_purged_at TEXT');
     }
   } catch (_) {}
+  try {
+    if (!studyCols.has('worklist_sync_status')) {
+      await run("ALTER TABLE studies ADD COLUMN worklist_sync_status TEXT NOT NULL DEFAULT 'not_applicable'");
+    }
+  } catch (_) {}
+  try {
+    if (!studyCols.has('worklist_retry_count')) {
+      await run('ALTER TABLE studies ADD COLUMN worklist_retry_count INTEGER NOT NULL DEFAULT 0');
+    }
+  } catch (_) {}
+  await run('CREATE INDEX IF NOT EXISTS idx_studies_worklist_sync ON studies(worklist_sync_status)');
   await run('UPDATE studies SET performing_provider_id = assigned_doctor_id WHERE performing_provider_id IS NULL AND assigned_doctor_id IS NOT NULL');
   await run('UPDATE studies SET total_amount = price WHERE ROUND(total_amount, 2) = 0 AND ROUND(price, 2) > 0');
   await run("UPDATE studies SET report_stage = 'final' WHERE status = 'completed' AND report_stage = 'none'");
@@ -1974,11 +1985,94 @@ async function deleteExpense(id) {
   await run(`DELETE FROM daily_expenses WHERE id = ?`, [id]);
 }
 
+function checkSqliteFileIntegrity(filePath) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(filePath)) return resolve({ ok: true, result: 'new_file' });
+    const testConn = new sqlite3.Database(filePath, sqlite3.OPEN_READONLY, (openErr) => {
+      if (openErr) return resolve({ ok: false, result: openErr.message || 'open_failed' });
+      testConn.get('PRAGMA integrity_check', (pragmaErr, row) => {
+        testConn.close(() => {
+          if (pragmaErr) return resolve({ ok: false, result: pragmaErr.message || 'pragma_failed' });
+          const val = row ? String(Object.values(row)[0] || '').trim().toLowerCase() : '';
+          resolve({ ok: val === 'ok', result: val || 'unknown' });
+        });
+      });
+    });
+  });
+}
+
+async function verifyAndRecoverDatabase({ backupsDir, logger } = {}) {
+  if (!fs.existsSync(DB_PATH)) {
+    return { ok: true, recovered: false, integrity: 'new_file' };
+  }
+  const check = await checkSqliteFileIntegrity(DB_PATH);
+  if (check.ok) {
+    return { ok: true, recovered: false, integrity: 'ok' };
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const targetBackupsDir = backupsDir || path.join(path.dirname(DB_PATH), 'backups');
+  try { fs.mkdirSync(targetBackupsDir, { recursive: true }); } catch (_) {}
+  const corruptedDest = path.join(targetBackupsDir, `corrupted_${stamp}.db`);
+
+  try {
+    fs.renameSync(DB_PATH, corruptedDest);
+    for (const suffix of ['-wal', '-shm']) {
+      if (fs.existsSync(`${DB_PATH}${suffix}`)) {
+        try { fs.renameSync(`${DB_PATH}${suffix}`, `${corruptedDest}${suffix}`); } catch (_) {}
+      }
+    }
+  } catch (moveErr) {
+    if (logger && typeof logger.logServerError === 'function') {
+      logger.logServerError('database.corruptMoveFailed', moveErr);
+    }
+    throw moveErr;
+  }
+
+  let restoredFrom = null;
+  if (fs.existsSync(targetBackupsDir)) {
+    const candidates = fs.readdirSync(targetBackupsDir)
+      .filter((name) => /\.(db|sqlite)$/i.test(name) && !name.startsWith('corrupted_'))
+      .map((name) => {
+        const full = path.join(targetBackupsDir, name);
+        const stat = fs.statSync(full);
+        return { full, mtimeMs: stat.mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    for (const candidate of candidates) {
+      const candidateCheck = await checkSqliteFileIntegrity(candidate.full);
+      if (candidateCheck.ok) {
+        fs.copyFileSync(candidate.full, DB_PATH);
+        restoredFrom = candidate.full;
+        break;
+      }
+    }
+  }
+
+  const recoveryErr = new Error(
+    `SQLite integrity_check failed (${check.result}); moved corrupted DB to ${corruptedDest}` +
+    (restoredFrom ? ` and restored from ${restoredFrom}` : ' (no valid .db/.sqlite backup found; fresh DB will initialize)')
+  );
+  if (logger && typeof logger.logServerError === 'function') {
+    logger.logServerError('database.autoRecovery', recoveryErr);
+  }
+  return {
+    ok: Boolean(restoredFrom),
+    recovered: true,
+    integrity: check.result,
+    corrupted_path: corruptedDest,
+    restored_from: restoredFrom
+  };
+}
+
 module.exports = {
   DB_PATH,
   withTransaction,
   DEFAULT_CENTER_SETTINGS,
   initDatabase,
+  checkSqliteFileIntegrity,
+  verifyAndRecoverDatabase,
   openConnection,
   closeConnection,
   createSnapshot,

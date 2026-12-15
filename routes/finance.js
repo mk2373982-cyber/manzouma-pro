@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -2336,6 +2337,155 @@ module.exports = function registerFinanceRoutes(app, deps) {
     } catch (err) {
       console.error('GET /api/stats error:', err);
       res.status(500).json({ error: 'تعذر حساب الإحصائيات المالية.' });
+    }
+  });
+
+  // ─── Smart Operational & Financial Anomaly Radar (Admin Only) ─────────────
+  app.get('/api/admin/smart-alerts', requireRoles('admin'), async (req, res) => {
+    try {
+      const requestedPeriod = req.query.period || (req.query.from && req.query.to ? 'custom' : 'today');
+      const { from, to } = financePeriod({ ...req.query, period: requestedPeriod });
+      const hasRange = Boolean(from && to);
+      const studyDateFilter = hasRange ? "AND date(s.created_at, 'localtime') BETWEEN ? AND ?" : '';
+      const shiftDateFilter = hasRange ? "AND date(sh.closed_at, 'localtime') BETWEEN ? AND ?" : '';
+      const rangeParams = hasRange ? [from, to] : [];
+
+      const payload = await db.withTransaction(async (tx) => {
+        // 1. Completed studies with unpaid remaining balance
+        const completedUnpaid = await tx.all(
+          `SELECT s.id, s.accession_number, s.study_name, s.modality, s.price, s.paid_amount,
+                  ROUND(COALESCE(s.remaining_amount, 0), 2) AS remaining_amount,
+                  s.created_at, p.id AS patient_id, p.patient_code, p.full_name, p.phone
+           FROM studies s
+           INNER JOIN patients p ON p.id = s.patient_id
+           WHERE s.status = 'completed'
+             AND ROUND(COALESCE(s.remaining_amount, 0), 2) > 0
+             ${studyDateFilter}
+           ORDER BY s.remaining_amount DESC, s.id DESC
+           LIMIT 30`,
+          rangeParams
+        );
+
+        // 2. High discounts (> 30% of original_price) without a contracted entity
+        const highDiscounts = await tx.all(
+          `SELECT s.id, s.accession_number, s.study_name, s.modality,
+                  s.original_price, s.discount_amount, s.price,
+                  ROUND((COALESCE(s.discount_amount, 0) * 100.0) / s.original_price, 1) AS discount_percent,
+                  s.created_at, p.id AS patient_id, p.patient_code, p.full_name
+           FROM studies s
+           INNER JOIN patients p ON p.id = s.patient_id
+           WHERE s.status NOT IN ('cancelled', 'rescheduled')
+             AND s.contracted_entity_id IS NULL
+             AND COALESCE(s.original_price, 0) > 0
+             AND (COALESCE(s.discount_amount, 0) * 1.0 / s.original_price) > 0.30
+             ${studyDateFilter}
+           ORDER BY discount_percent DESC, s.id DESC
+           LIMIT 30`,
+          rangeParams
+        );
+
+        // 3. Physio packages nearing expiration (remaining_sessions <= 1) with unpaid balance
+        const expiringPhysioDebt = await tx.all(
+          `SELECT pp.id, pp.package_code, pp.package_name, pp.total_sessions, pp.used_sessions,
+                  pp.remaining_sessions, pp.total_amount, pp.paid_amount,
+                  ROUND(COALESCE(pp.remaining_amount, 0), 2) AS remaining_amount,
+                  p.id AS patient_id, p.patient_code, p.full_name, p.phone
+           FROM physio_packages pp
+           INNER JOIN patients p ON p.id = pp.patient_id
+           WHERE pp.status != 'cancelled'
+             AND COALESCE(pp.remaining_sessions, 0) <= 1
+             AND ROUND(COALESCE(pp.remaining_amount, 0), 2) > 0
+           ORDER BY pp.remaining_amount DESC, pp.id DESC
+           LIMIT 30`
+        );
+
+        // 4. Closed shifts with cash deficit (difference < 0)
+        const deficitShifts = await tx.all(
+          `SELECT sh.id, sh.employee_id, u.full_name AS employee_name, sh.opened_at, sh.closed_at,
+                  COALESCE(sh.expected_cash, 0) AS expected_cash,
+                  COALESCE(sh.handed_amount, 0) AS handed_amount,
+                  ROUND(COALESCE(sh.difference, 0), 2) AS difference,
+                  sh.close_note
+           FROM finance_shifts sh
+           LEFT JOIN users u ON u.id = sh.employee_id
+           WHERE sh.closed_at IS NOT NULL
+             AND ROUND(COALESCE(sh.difference, 0), 2) < 0
+             ${shiftDateFilter}
+           ORDER BY sh.closed_at DESC, sh.id DESC
+           LIMIT 20`,
+          rangeParams
+        );
+
+        const alerts = [];
+        for (const item of completedUnpaid) {
+          alerts.push({
+            type: 'completed_unpaid',
+            severity: 'high',
+            title: `فحص مكتمل بمتبقي غير محصّل (${item.remaining_amount} ج.م)`,
+            detail: `${item.full_name} (${item.patient_code}) — ${item.study_name}`,
+            study_id: item.id,
+            patient_code: item.patient_code,
+            amount: item.remaining_amount
+          });
+        }
+        for (const item of highDiscounts) {
+          alerts.push({
+            type: 'high_discount_no_entity',
+            severity: 'medium',
+            title: `خصم مرتفع (${item.discount_percent}%) بدون جهة متعاقدة`,
+            detail: `${item.full_name} (${item.patient_code}) — ${item.study_name} (خصم ${item.discount_amount} من ${item.original_price})`,
+            study_id: item.id,
+            patient_code: item.patient_code,
+            amount: item.discount_amount
+          });
+        }
+        for (const item of expiringPhysioDebt) {
+          alerts.push({
+            type: 'expiring_physio_with_debt',
+            severity: 'high',
+            title: `باقة علاج طبيعي قاربت الانتهاء بمديونية (${item.remaining_amount} ج.م)`,
+            detail: `${item.full_name} (${item.patient_code}) — ${item.package_name} (متبقي ${item.remaining_sessions} جلسة)`,
+            package_id: item.id,
+            patient_code: item.patient_code,
+            amount: item.remaining_amount
+          });
+        }
+        for (const item of deficitShifts) {
+          alerts.push({
+            type: 'deficit_shift',
+            severity: 'critical',
+            title: `عجز مالي في وردية مغلقة (${item.difference} ج.م)`,
+            detail: `${item.employee_name || 'موظف'} — وردية #${item.id}`,
+            shift_id: item.id,
+            amount: item.difference
+          });
+        }
+
+        const completedUnpaidTotal = Math.round(completedUnpaid.reduce((s, r) => s + (Number(r.remaining_amount) || 0), 0) * 100) / 100;
+        const deficitShiftsTotal = Math.round(deficitShifts.reduce((s, r) => s + (Number(r.difference) || 0), 0) * 100) / 100;
+
+        return {
+          period: { from: from || null, to: to || null, requested: requestedPeriod },
+          total_alerts: alerts.length,
+          summary: {
+            completed_unpaid_count: completedUnpaid.length,
+            completed_unpaid_total: completedUnpaidTotal,
+            high_discount_count: highDiscounts.length,
+            expiring_physio_debt_count: expiringPhysioDebt.length,
+            deficit_shifts_count: deficitShifts.length,
+            deficit_shifts_total: deficitShiftsTotal
+          },
+          alerts,
+          completed_unpaid: completedUnpaid,
+          high_discount_no_entity: highDiscounts,
+          expiring_physio_with_debt: expiringPhysioDebt,
+          deficit_shifts: deficitShifts
+        };
+      });
+
+      res.json(payload);
+    } catch (err) {
+      financeFail(res, err, 'تعذر تحميل تنبيهات الرادار الذكي للإدارة.');
     }
   });
 };

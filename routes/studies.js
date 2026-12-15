@@ -507,9 +507,13 @@ module.exports = function registerStudyRoutes(app, deps) {
       void db.recordSystemClockActivity();
 
       // Automatic DICOM Modality Worklist (MWL) push to Orthanc PACS for CT, MRI, X-Ray, US
+      // Strictly gated by active facility_mode (radiology or polyclinic only) and non-blocking on failure.
       const pacsCfg = pacsService.getConfig();
+      const activeMode = String(licenseState.facility_mode || 'radiology').toLowerCase();
+      const pacsModeEligible = activeMode === 'radiology' || activeMode === 'polyclinic';
       for (const row of visitRows) {
         if (
+          pacsModeEligible &&
           licenseState.capabilities.pacs &&
           RADIOLOGY_MODALITIES.includes(row.modality) &&
           (pacsCfg.orthancUrl || pacsCfg.mwlDir)
@@ -519,16 +523,30 @@ module.exports = function registerStudyRoutes(app, deps) {
             const mwlResult = await pacsService.pushModalityWorklist(row, settings);
             if (mwlResult.pushed) {
               await db.run(
-                `UPDATE studies SET pacs_status = 'mwl_pushed', mwl_pushed_at = CURRENT_TIMESTAMP WHERE id = ?`,
+                `UPDATE studies SET pacs_status = 'mwl_pushed', worklist_sync_status = 'synced', mwl_pushed_at = CURRENT_TIMESTAMP WHERE id = ?`,
                 [row.id]
               );
               row.pacs_status = 'mwl_pushed';
+              row.worklist_sync_status = 'synced';
+            } else {
+              await db.run(
+                `UPDATE studies SET pacs_status = 'mwl_failed', worklist_sync_status = 'pending', worklist_retry_count = 0 WHERE id = ?`,
+                [row.id]
+              );
+              row.pacs_status = 'mwl_failed';
+              row.worklist_sync_status = 'pending';
             }
           } catch (mwlErr) {
-            console.warn(`Automatic MWL push warning for study #${row.id}:`, mwlErr.message);
-            await db.run(`UPDATE studies SET pacs_status = 'mwl_failed' WHERE id = ?`, [row.id]).catch(() => {});
+            console.warn(`Automatic MWL push queued for retry for study #${row.id}:`, mwlErr.message);
+            await db.run(
+              `UPDATE studies SET pacs_status = 'mwl_failed', worklist_sync_status = 'pending', worklist_retry_count = 0 WHERE id = ?`,
+              [row.id]
+            ).catch(() => {});
             row.pacs_status = 'mwl_failed';
+            row.worklist_sync_status = 'pending';
           }
+        } else {
+          row.worklist_sync_status = 'not_applicable';
         }
       }
 

@@ -713,7 +713,10 @@
       return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
 
-    els.worklistCount.textContent = `${filtered.length} حالة`;
+    const delayedCount = filtered.filter((item) => typeof RIS.getStudyWaitMinutes === 'function' && RIS.getStudyWaitMinutes(item) >= 30).length;
+    els.worklistCount.textContent = delayedCount > 0
+      ? `${filtered.length} حالة · ⏱ ${delayedCount} متأخرة`
+      : `${filtered.length} حالة`;
 
     if (!filtered.length) {
       els.worklistContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">لا توجد حالات مطابقة حالياً.</div>`;
@@ -775,7 +778,10 @@
           </div>
           <div class="flex items-center justify-between gap-2">
             <div class="text-xs text-slate-300 truncate">${RIS.escapeHtml(s.study_name)}</div>
-            ${showDayChip ? `<span class="text-[10px] font-mono text-slate-400 bg-slate-900/80 border border-slate-700/70 px-1.5 py-0.5 rounded shrink-0" dir="ltr">${RIS.escapeHtml(studyDay)}</span>` : ''}
+            <div class="flex items-center gap-1 shrink-0">
+              ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s, { dark: true }) : ''}
+              ${showDayChip ? `<span class="text-[10px] font-mono text-slate-400 bg-slate-900/80 border border-slate-700/70 px-1.5 py-0.5 rounded shrink-0" dir="ltr">${RIS.escapeHtml(studyDay)}</span>` : ''}
+            </div>
           </div>
           ${(() => {
             const vCount = Number(s.visit_study_count) || 1;
@@ -1070,9 +1076,23 @@
     }
 
     const count = state.patientPriorStudies.length;
-    const latestPrior = state.patientPriorStudies[0];
-    els.docPriorHistoryAlertText.textContent = `يوجد ${count} ${count === 1 ? 'فحص سابق' : 'فحوصات سابقة'} لهذا المريض (أحدثها: ${latestPrior.modality} · ${latestPrior.study_name} بتاريخ ${RIS.formatDateEn(latestPrior.created_at)})`;
-    els.docOpenPriorTabBtn.textContent = `عرض الفحوصات السابقة (${count})`;
+    const currentStudy = state.selectedStudyId ? state.studiesMap.get(String(state.selectedStudyId)) : null;
+    const matchingPrior = currentStudy
+      ? state.patientPriorStudies.find((p) => (
+        p.status === 'completed' && (
+          p.modality === currentStudy.modality ||
+          String(p.study_name || '').trim().toLowerCase() === String(currentStudy.study_name || '').trim().toLowerCase()
+        )
+      ))
+      : null;
+    const latestPrior = matchingPrior || state.patientPriorStudies[0];
+    if (matchingPrior) {
+      els.docPriorHistoryAlertText.textContent = `يوجد سجل سابق مطابق للمريض بتاريخ ${RIS.formatDateEn(matchingPrior.created_at)} (${matchingPrior.modality} · ${matchingPrior.study_name}) — اضغط للمقارنة`;
+      els.docOpenPriorTabBtn.textContent = `مقارنة السجل السابق (${count})`;
+    } else {
+      els.docPriorHistoryAlertText.textContent = `يوجد ${count} ${count === 1 ? 'فحص سابق' : 'فحوصات سابقة'} لهذا المريض (أحدثها: ${latestPrior.modality} · ${latestPrior.study_name} بتاريخ ${RIS.formatDateEn(latestPrior.created_at)})`;
+      els.docOpenPriorTabBtn.textContent = `عرض الفحوصات السابقة (${count})`;
+    }
     els.docPriorHistoryAlertBar.classList.remove('hidden');
 
     els.docPriorHistoryList.innerHTML = state.patientPriorStudies.map((p) => {
@@ -2686,7 +2706,7 @@
     if (btn) btn.textContent = showingPdf ? 'عرض ملف PDF' : 'عرض نص التقرير';
   });
 
-  async function persistReport(targetStatus) {
+  async function persistReport(targetStatus, { forceApprove = false } = {}) {
     if (!state.selectedStudyId) {
       RIS.showToast('اختر حالة أولاً قبل الحفظ', 'warning');
       return;
@@ -2702,13 +2722,22 @@
     els.saveDraftBtn.disabled = true;
 
     try {
-      const body = { report_text: sanitized, status: targetStatus, expected_report_text: state.editorBaseline, signature_name: currentSignatureName() };
+      const body = {
+        report_text: sanitized,
+        status: targetStatus,
+        expected_report_text: state.editorBaseline,
+        signature_name: currentSignatureName(),
+        ...(forceApprove ? { force_approve: true } : {})
+      };
       const clinicalPayload = collectActiveClinicalData();
       if (clinicalPayload) body.clinical_data = clinicalPayload;
       const updated = await RIS.apiFetch(`/api/studies/${state.selectedStudyId}/report`, {
         method: 'PUT',
         body
       });
+      if (updated && updated.queued_offline) {
+        return;
+      }
       state.studiesMap.set(String(updated.id), updated);
       if (String(state.selectedStudyId) === String(updated.id)) {
         hydrateEditorFromSavedHtml(updated.report_text || '');
@@ -2726,6 +2755,19 @@
       );
       await loadStudies(true);
     } catch (err) {
+      if (err && err.code === 'CLINICAL_GUARD_WARNING' && !forceApprove && targetStatus === 'completed') {
+        const proceed = await RIS.showConfirmModal({
+          title: 'تنبيه الحارس السريري الذكي',
+          message: err.message,
+          confirmLabel: 'تأكيد الاعتماد يدوياً',
+          cancelLabel: 'مراجعة التقرير',
+          dangerous: true
+        });
+        if (proceed) {
+          await persistReport(targetStatus, { forceApprove: true });
+        }
+        return;
+      }
       RIS.showToast(err.message, 'error');
     } finally {
       const locked = state.studiesMap.get(String(state.selectedStudyId))?.status === 'completed';
@@ -2733,6 +2775,51 @@
       els.saveDraftBtn.disabled = locked;
     }
   }
+
+  // ─── Smart Text Macros (.norm, .cxr, .usabd, .labok, .rxok + personal templates) ─
+  const BUILTIN_SMART_MACROS = {
+    '.norm': 'No significant abnormality detected. Conclusion: Normal study.',
+    '.cxr': 'Both lung fields are clear. Normal cardiothoracic ratio. No pleural effusion. Conclusion: Normal chest X-ray.',
+    '.usabd': 'Liver, gallbladder, spleen, pancreas and both kidneys appear normal in size and echotexture. Conclusion: Normal abdominal ultrasound.',
+    '.labok': 'All tested parameters are within normal reference intervals.',
+    '.rxok': 'الالتزام بالجرعة الموصوفة والمتابعة خلال أسبوعين.'
+  };
+
+  function resolveSmartMacroExpansion(token) {
+    const lower = String(token || '').trim().toLowerCase();
+    if (!lower.startsWith('.') || lower.length < 2) return '';
+    if (BUILTIN_SMART_MACROS[lower]) return BUILTIN_SMART_MACROS[lower];
+    for (const tpl of state.templates || []) {
+      const title = String(tpl.title || '').trim().toLowerCase();
+      if (title === lower || title.startsWith(`${lower} `)) {
+        return String(tpl.template_body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+    }
+    return '';
+  }
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Tab' && ev.key !== ' ') return;
+    const target = ev.target;
+    if (!target || !(target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && target.type === 'text'))) return;
+    const pos = target.selectionStart;
+    if (typeof pos !== 'number' || pos !== target.selectionEnd) return;
+    const before = target.value.slice(0, pos);
+    const match = before.match(/(^|\s)(\.[a-zA-Z0-9_\u0600-\u06FF]{2,24})$/);
+    if (!match) return;
+    const token = match[2];
+    const expansion = resolveSmartMacroExpansion(token);
+    if (!expansion) return;
+    ev.preventDefault();
+    const startIdx = pos - token.length;
+    const after = target.value.slice(pos);
+    const suffix = ev.key === ' ' ? ' ' : '';
+    target.value = `${target.value.slice(0, startIdx)}${expansion}${suffix}${after}`;
+    const nextPos = startIdx + expansion.length + suffix.length;
+    target.setSelectionRange(nextPos, nextPos);
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    RIS.showToast(`تم توسيع الاختصار ${token}`, 'info', 1800);
+  });
 
   els.saveDraftBtn?.addEventListener('click', () => persistReport('in_progress'));
   const workflow = window.RISDoctorWorkflow.create({

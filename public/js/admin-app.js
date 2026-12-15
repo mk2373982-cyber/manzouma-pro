@@ -2949,5 +2949,73 @@
     });
   }
 
-  bootAdminPage();
+  async function loadAdminSmartAlerts() {
+    const listEl = byId('smartRadarList');
+    const badgeEl = byId('smartRadarCountBadge');
+    const periodEl = byId('smartRadarPeriod');
+    if (!listEl) return;
+    const period = periodEl ? periodEl.value : 'today';
+    try {
+      const data = await RIS.apiFetch(`/api/admin/smart-alerts?period=${encodeURIComponent(period)}`);
+      const total = Number(data && data.total_alerts) || 0;
+      if (badgeEl) {
+        badgeEl.textContent = total === 0 ? 'لا توجد تنبيهات ✓' : `${total} تنبيه`;
+        badgeEl.className = total === 0
+          ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800'
+          : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-rose-100 text-rose-800';
+      }
+      if (!total) {
+        listEl.innerHTML = '<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 font-semibold">جميع المؤشرات المالية والتشغيلية سليمة تماماً خلال الفترة المحددة.</div>';
+        return;
+      }
+      const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+      listEl.innerHTML = alerts.slice(0, 15).map((a) => {
+        const tone = a.severity === 'critical'
+          ? 'bg-rose-50 border-rose-300 text-rose-900'
+          : a.severity === 'high'
+            ? 'bg-amber-50 border-amber-300 text-amber-950'
+            : 'bg-slate-50 border-slate-200 text-slate-800';
+        const actionBtn = a.patient_code
+          ? `<button type="button" data-radar-debt="${RIS.escapeHtml(a.patient_code)}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-[#0B1F3A] shrink-0">عرض / تحصيل</button>`
+          : (a.shift_id
+            ? `<button type="button" data-radar-shift="${Number(a.shift_id)}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-[#0B1F3A] shrink-0">مراجعة الوردية</button>`
+            : '');
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border ${tone}">
+            <div class="min-w-0">
+              <div class="font-bold text-xs">${RIS.escapeHtml(a.title)}</div>
+              <div class="text-[11px] opacity-85 mt-0.5">${RIS.escapeHtml(a.detail)}</div>
+            </div>
+            ${actionBtn}
+          </div>
+        `;
+      }).join('');
+    } catch (err) {
+      listEl.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">${RIS.escapeHtml(err.message || 'تعذر تحميل تنبيهات الرادار الذكي.')}</div>`;
+    }
+  }
+
+  byId('refreshSmartRadarBtn')?.addEventListener('click', loadAdminSmartAlerts);
+  byId('smartRadarPeriod')?.addEventListener('change', loadAdminSmartAlerts);
+  byId('smartRadarList')?.addEventListener('click', (ev) => {
+    const debtBtn = ev.target.closest('[data-radar-debt]');
+    if (debtBtn) {
+      const code = debtBtn.getAttribute('data-radar-debt') || '';
+      const searchInput = byId('debtSearch');
+      if (searchInput) {
+        searchInput.value = code;
+        searchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        byId('debtSearchForm')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
+      return;
+    }
+    const shiftBtn = ev.target.closest('[data-radar-shift]');
+    if (shiftBtn) {
+      byId('shiftsBody')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  bootAdminPage().then(() => {
+    void loadAdminSmartAlerts();
+  }).catch(() => {});
 })();

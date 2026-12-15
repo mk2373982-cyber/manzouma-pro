@@ -166,7 +166,7 @@ test('Doctor worklist date filter (Today / Yesterday / Last 7 Days / Custom Date
     method: 'PUT',
     body: {
       status: 'completed',
-      report_text: '<p>Normal chest CT study.</p>',
+      report_text: '<p>Findings: Normal chest CT study.</p><p>Conclusion: Normal study.</p>',
       signature_name: 'د. طارق الأشعة'
     }
   });

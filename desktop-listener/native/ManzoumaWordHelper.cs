@@ -206,6 +206,8 @@ namespace ManzoumaWordHelper
         readonly string _appDataDir;
         readonly string _sessionDir;
         readonly string _docxPath;
+        readonly string _recoveryDir;
+        readonly string _recoveryPath;
         readonly string _customSnippetsPath;
 
         dynamic _wordApp;
@@ -216,6 +218,7 @@ namespace ManzoumaWordHelper
         FileSystemWatcher _watcher;
         System.Windows.Forms.Timer _debounceTimer;
         System.Windows.Forms.Timer _wordPollTimer;
+        System.Windows.Forms.Timer _recoveryTimer;
         readonly object _syncLock = new object();
         string _lastSyncedHash = "";
         volatile bool _finalized = false;
@@ -257,6 +260,9 @@ namespace ManzoumaWordHelper
             _sessionDir = Path.Combine(_appDataDir, "sessions", "case_" + cfg.CaseId + "_" + nonce);
             Directory.CreateDirectory(_sessionDir);
             _docxPath = Path.Combine(_sessionDir, "Report_Case_" + cfg.CaseId + ".docx");
+            _recoveryDir = Path.Combine(localApp, "Manzouma", "Recovery");
+            Directory.CreateDirectory(_recoveryDir);
+            _recoveryPath = Path.Combine(_recoveryDir, "study_" + cfg.CaseId + ".docx");
             _customSnippetsPath = Path.Combine(_appDataDir, "custom-snippets.json");
 
             InitializeUi();
@@ -431,9 +437,11 @@ namespace ManzoumaWordHelper
 
                     BeginInvoke((Action)(() =>
                     {
+                        CheckAndOfferRecoveryBackup();
                         OpenDocxInWord();
                         StartFileWatcher();
                         StartWordPollTimer();
+                        StartRecoveryBackupTimer();
                         DockSideBySide();
                         LoadContextAsync();
                         SetSyncUi(true, "متصل بـ Word ✓");
@@ -532,6 +540,7 @@ namespace ManzoumaWordHelper
                         {
                             UploadIfChanged("final", true);
                             _finalized = true;
+                            ClearRecoveryBackup();
                             BeginInvoke((Action)(() => SetStageBadge("completed")));
                         }
                         catch { }
@@ -814,6 +823,7 @@ namespace ManzoumaWordHelper
 
                 var res = UploadIfChanged("final", true);
                 _finalized = true;
+                ClearRecoveryBackup();
                 SetStageBadge("completed");
                 MessageBox.Show("تم اعتماد التقرير النهائي وحفظه في ملف الحالة بنجاح ✓", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -832,6 +842,7 @@ namespace ManzoumaWordHelper
                 {
                     UploadIfChanged("final", true);
                     _finalized = true;
+                    ClearRecoveryBackup();
                     SetStageBadge("completed");
                 }
                 string pdfUrl = _cfg.ServerOrigin + "/api/word-addin/studies/" + _cfg.CaseId + "/print-pdf?token=" + Uri.EscapeDataString(_cfg.Token);
@@ -1230,6 +1241,64 @@ namespace ManzoumaWordHelper
             catch { }
         }
 
+        void CheckAndOfferRecoveryBackup()
+        {
+            try
+            {
+                if (!File.Exists(_recoveryPath)) return;
+                byte[] recBytes = ReadUnlockedBytes(_recoveryPath);
+                if (recBytes == null || recBytes.Length < 100) return;
+                string recHash = Sha256Hex(recBytes);
+                if (string.Equals(recHash, _lastSyncedHash, StringComparison.OrdinalIgnoreCase)) return;
+
+                DateTime recTime = File.GetLastWriteTime(_recoveryPath);
+                DialogResult dr = MessageBox.Show(
+                    "تم العثور على نسخة استرداد محلية غير معتمدة لهذه الحالة بتاريخ:\n" +
+                    recTime.ToString("yyyy-MM-dd HH:mm:ss") +
+                    "\n\nهل تريد استعادة المسودة المحلية بدلاً من نسخة الخادم؟",
+                    "استرداد مسودة التقرير — Manzouma RIS",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question
+                );
+                if (dr == DialogResult.Yes)
+                {
+                    File.WriteAllBytes(_docxPath, recBytes);
+                }
+            }
+            catch { }
+        }
+
+        void StartRecoveryBackupTimer()
+        {
+            _recoveryTimer = new System.Windows.Forms.Timer { Interval = 20000 };
+            _recoveryTimer.Tick += (s, ev) =>
+            {
+                if (_finalized || _closing) return;
+                try
+                {
+                    if (!File.Exists(_docxPath)) return;
+                    byte[] bytes = ReadUnlockedBytes(_docxPath);
+                    if (bytes == null || bytes.Length < 100) return;
+                    Directory.CreateDirectory(_recoveryDir);
+                    string tmpPath = _recoveryPath + ".tmp";
+                    File.WriteAllBytes(tmpPath, bytes);
+                    File.Copy(tmpPath, _recoveryPath, true);
+                    try { File.Delete(tmpPath); } catch { }
+                }
+                catch { }
+            };
+            _recoveryTimer.Start();
+        }
+
+        void ClearRecoveryBackup()
+        {
+            try
+            {
+                if (File.Exists(_recoveryPath)) File.Delete(_recoveryPath);
+            }
+            catch { }
+        }
+
         void OnFormClosing(object sender, FormClosingEventArgs e)
         {
             _closing = true;
@@ -1246,6 +1315,7 @@ namespace ManzoumaWordHelper
             try { if (_watcher != null) _watcher.EnableRaisingEvents = false; } catch { }
             try { if (_debounceTimer != null) _debounceTimer.Stop(); } catch { }
             try { if (_wordPollTimer != null) _wordPollTimer.Stop(); } catch { }
+            try { if (_recoveryTimer != null) _recoveryTimer.Stop(); } catch { }
         }
     }
 }

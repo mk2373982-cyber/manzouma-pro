@@ -80,9 +80,13 @@ module.exports = function registerPatientRoutes(app, {
       const scope = await studyProviderScope(req.user);
       const countScope = providerScopeSql(scope, 'cs');
       const dateScope = providerScopeSql(scope, 'ds');
+      const lastStudyScope = providerScopeSql(scope, 'ls');
+      const debtScope = providerScopeSql(scope, 'rs');
       const existsScope = providerScopeSql(scope, 'es');
       const countFilter = countScope.sql ? ` AND ${countScope.sql}` : '';
       const dateFilter = dateScope.sql ? ` AND ${dateScope.sql}` : '';
+      const lastStudyFilter = lastStudyScope.sql ? ` AND ${lastStudyScope.sql}` : '';
+      const debtFilter = debtScope.sql ? ` AND ${debtScope.sql}` : '';
       const visiblePatientFilter = existsScope.sql
         ? ` AND EXISTS (SELECT 1 FROM studies es WHERE es.patient_id = p.id AND ${existsScope.sql})`
         : '';
@@ -101,7 +105,15 @@ module.exports = function registerPatientRoutes(app, {
       const rows = await db.all(
         `SELECT p.*,
                 (SELECT COUNT(*) FROM studies cs WHERE cs.patient_id = p.id${countFilter}) AS studies_count,
-                (SELECT MAX(ds.created_at) FROM studies ds WHERE ds.patient_id = p.id${dateFilter}) AS last_visit
+                (SELECT MAX(ds.created_at) FROM studies ds WHERE ds.patient_id = p.id${dateFilter}) AS last_visit,
+                (SELECT ls.study_name FROM studies ls WHERE ls.patient_id = p.id${lastStudyFilter} ORDER BY ls.id DESC LIMIT 1) AS last_study_name,
+                (SELECT ls.modality FROM studies ls WHERE ls.patient_id = p.id${lastStudyFilter} ORDER BY ls.id DESC LIMIT 1) AS last_study_modality,
+                (
+                  COALESCE((SELECT ROUND(SUM(rs.remaining_amount), 2) FROM studies rs WHERE rs.patient_id = p.id AND rs.status NOT IN ('cancelled', 'rescheduled')${debtFilter}), 0) +
+                  COALESCE((SELECT ROUND(SUM(pp.remaining_amount), 2) FROM physio_packages pp WHERE pp.patient_id = p.id AND pp.status != 'cancelled'), 0)
+                ) AS outstanding_debt,
+                (SELECT COUNT(*) FROM physio_packages pp WHERE pp.patient_id = p.id AND pp.status = 'active' AND pp.remaining_sessions > 0) AS active_physio_packages,
+                COALESCE((SELECT SUM(pp.remaining_sessions) FROM physio_packages pp WHERE pp.patient_id = p.id AND pp.status = 'active' AND pp.remaining_sessions > 0), 0) AS active_physio_remaining_sessions
          FROM patients p
          WHERE (${conditions.join(' OR ')})${visiblePatientFilter}
          ORDER BY
@@ -112,8 +124,19 @@ module.exports = function registerPatientRoutes(app, {
            END,
            p.id DESC
          LIMIT 5`,
-        [...countScope.params, ...dateScope.params, ...params, ...existsScope.params,
-          phoneDigits, phoneDigits, normalizedName, normalizedName]
+        [
+          ...countScope.params,
+          ...dateScope.params,
+          ...lastStudyScope.params,
+          ...lastStudyScope.params,
+          ...debtScope.params,
+          ...params,
+          ...existsScope.params,
+          phoneDigits,
+          phoneDigits,
+          normalizedName,
+          normalizedName
+        ]
       );
 
       const matches = rows.map((p) => {
@@ -122,6 +145,9 @@ module.exports = function registerPatientRoutes(app, {
         const matchedByName = normalizedName.length >= 3 && String(p.full_name || '').toLowerCase().includes(normalizedName.toLowerCase());
         return {
           ...p,
+          outstanding_debt: Math.round((Number(p.outstanding_debt) || 0) * 100) / 100,
+          active_physio_packages: Number(p.active_physio_packages) || 0,
+          active_physio_remaining_sessions: Number(p.active_physio_remaining_sessions) || 0,
           case_id: p.patient_code,
           match_reason: matchedByPhone && matchedByName ? 'both' : matchedByPhone ? 'phone' : 'name'
         };

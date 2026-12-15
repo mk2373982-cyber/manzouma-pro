@@ -3,6 +3,7 @@
 const fs = require('fs');
 const express = require('express');
 const multer = require('multer');
+const { evaluateClinicalGuard } = require('../lib/clinical-guard');
 
 module.exports = function registerReportRoutes(app, deps) {
   const {
@@ -84,6 +85,7 @@ module.exports = function registerReportRoutes(app, deps) {
       let writtenPdf = null;
       let finalPdfRelativePath = null;
       let updated;
+      let clinicalWarnings = [];
       try {
         // Render the unified PDF (LibreOffice may take seconds) BEFORE taking the
         // SQLite write lock, so reception/finance writes are never blocked by it.
@@ -92,6 +94,29 @@ module.exports = function registerReportRoutes(app, deps) {
         await assertReportUpdate(snapshot);
         const nextClinicalDataJson = sanitizeClinicalDataJson(req.body.clinical_data, snapshot.clinical_data_json);
         const parsedNextClinicalData = parseClinicalDataJson(nextClinicalDataJson);
+
+        if (targetStatus === 'completed') {
+          const physioPackage = snapshot.package_id
+            ? await db.get(`SELECT id, package_code, total_sessions, used_sessions, remaining_sessions FROM physio_packages WHERE id = ?`, [snapshot.package_id]).catch(() => null)
+            : null;
+          const guardResult = evaluateClinicalGuard({
+            study: snapshot,
+            reportHtml: sanitizedReport,
+            clinicalData: parsedNextClinicalData,
+            facilityMode: licenseState.facility_mode,
+            physioPackage
+          });
+          clinicalWarnings = guardResult.warnings;
+          if (!guardResult.ok && req.body.force_approve !== true) {
+            return res.status(422).json({
+              error: guardResult.warnings[0].message,
+              code: 'CLINICAL_GUARD_WARNING',
+              specialty: guardResult.specialty,
+              clinical_warnings: guardResult.warnings,
+              can_force_approve: true
+            });
+          }
+        }
         const renderOpts = {
           ...(req.body.single_page_fit ? { singlePageFit: true } : {}),
           clinicalData: parsedNextClinicalData
@@ -187,6 +212,7 @@ module.exports = function registerReportRoutes(app, deps) {
 
       res.json({
         ...enriched,
+        ...(clinicalWarnings.length ? { clinical_warnings: clinicalWarnings } : {}),
         ...(whatsappOutboxResult ? { whatsapp_outbox: whatsappOutboxResult } : {}),
         message: targetStatus === 'completed' ? 'تم اعتماد وحفظ التقرير الطبي بنجاح.' : 'تم حفظ مسودة التقرير.'
       });

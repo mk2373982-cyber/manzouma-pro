@@ -1056,6 +1056,72 @@ whatsappCloud.registerWebhook(app, db);
 app.use('/api', verifySameOriginMutation);
 app.use(express.json({ limit: '5mb' }));
 
+// ─── Idempotency-Key Deduplication Middleware (10-minute TTL) ───────────────
+const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const IDEMPOTENCY_MAX_ENTRIES = 2000;
+const idempotencyStore = new Map();
+
+function pruneIdempotencyStore(now) {
+  for (const [k, entry] of idempotencyStore.entries()) {
+    if (entry.expiresAt <= now) idempotencyStore.delete(k);
+  }
+  while (idempotencyStore.size > IDEMPOTENCY_MAX_ENTRIES) {
+    const oldestKey = idempotencyStore.keys().next().value;
+    idempotencyStore.delete(oldestKey);
+  }
+}
+
+function idempotencyMiddleware(req, res, next) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const rawKey = String(req.headers['x-idempotency-key'] || '').trim();
+  if (!rawKey) return next();
+  if (rawKey.length < 8 || rawKey.length > 128) {
+    return res.status(400).json({ error: 'قيمة X-Idempotency-Key غير صالحة.' });
+  }
+
+  const now = Date.now();
+  pruneIdempotencyStore(now);
+  const authScope = String(req.headers.cookie || req.headers.authorization || 'anon');
+  const scopeHash = crypto.createHash('sha256').update(authScope).digest('hex').slice(0, 16);
+  const cacheKey = `${scopeHash}|${req.method}|${req.originalUrl}|${rawKey}`;
+
+  const existing = idempotencyStore.get(cacheKey);
+  if (existing && existing.expiresAt > now) {
+    if (existing.pending) {
+      return res.status(409).json({
+        error: 'الطلب قيد التنفيذ بالفعل بنفس مفتاح منع التكرار.',
+        code: 'IDEMPOTENCY_IN_FLIGHT'
+      });
+    }
+    res.setHeader('X-Idempotency-Replayed', 'true');
+    return res.status(existing.status).json(existing.body);
+  }
+
+  idempotencyStore.set(cacheKey, { pending: true, expiresAt: now + IDEMPOTENCY_TTL_MS });
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    const status = res.statusCode || 200;
+    if (status < 500) {
+      idempotencyStore.set(cacheKey, {
+        pending: false,
+        status,
+        body,
+        expiresAt: Date.now() + IDEMPOTENCY_TTL_MS
+      });
+    } else {
+      idempotencyStore.delete(cacheKey);
+    }
+    return origJson(body);
+  };
+  res.on('close', () => {
+    const current = idempotencyStore.get(cacheKey);
+    if (current && current.pending) idempotencyStore.delete(cacheKey);
+  });
+  return next();
+}
+
+app.use('/api', idempotencyMiddleware);
+
 // ─── Server-Side Protected HTML Pages (Before express.static) ───────────────
 
 async function serveProtectedHtml(req, res, filename, allowedRoles) {
@@ -6181,13 +6247,16 @@ function getDiskSpaceMetrics(targetDir = UPLOADS_DIR, simulatedFreeGb = null) {
 app.get('/api/health', async (req, res) => {
   const startedAt = Date.now();
   try {
-    const [aliveRow, journalRow, syncRow, fkRow, busyRow] = await Promise.all([
+    const [aliveRow, journalRow, syncRow, fkRow, busyRow, quickCheckRow] = await Promise.all([
       db.get('SELECT 1 AS alive'),
       db.get('PRAGMA journal_mode'),
       db.get('PRAGMA synchronous'),
       db.get('PRAGMA foreign_keys'),
-      db.get('PRAGMA busy_timeout')
+      db.get('PRAGMA busy_timeout'),
+      db.get('PRAGMA quick_check').catch(() => null)
     ]);
+    const journalMode = journalRow ? String(Object.values(journalRow)[0] || '').toLowerCase() : 'unknown';
+    const integrityVal = quickCheckRow ? String(Object.values(quickCheckRow)[0] || '').trim().toLowerCase() : 'unknown';
     if (String(req.query.fast || '') === '1') {
       return res.json({
         ok: Boolean(aliveRow && aliveRow.alive === 1),
@@ -6196,24 +6265,31 @@ app.get('/api/health', async (req, res) => {
         response_ms: Date.now() - startedAt
       });
     }
-    const settingsRow = await db.get('SELECT auto_prune_images, min_free_disk_gb, prune_min_age_days FROM center_settings WHERE id = 1').catch(() => null);
+    const settingsRow = await db.getCenterSettings().catch(() => null);
+    const activeMode = licensing.getFacilityModeMeta(settingsRow && settingsRow.facility_mode).mode;
+    const pacsApplicable = activeMode === 'radiology' || activeMode === 'polyclinic';
     const minFreeGb = settingsRow && Number(settingsRow.min_free_disk_gb) > 0 ? Number(settingsRow.min_free_disk_gb) : 15;
     const autoPruneEnabled = Boolean(settingsRow && Number(settingsRow.auto_prune_images));
     const pruneMinAgeDays = settingsRow && Number(settingsRow.prune_min_age_days) > 0 ? Number(settingsRow.prune_min_age_days) : 180;
     const disk = getDiskSpaceMetrics(UPLOADS_DIR);
 
-    const pacsHealth = await pacsService.checkHealth().catch((err) => ({ configured: true, reachable: false, status: 'offline', error: err.message }));
+    const pacsHealth = pacsApplicable
+      ? await pacsService.checkHealth().catch((err) => ({ applicable: true, configured: true, reachable: false, status: 'offline', error: err.message }))
+      : { applicable: false, configured: false, reachable: false, status: 'not_applicable' };
 
     res.json({
-      ok: Boolean(aliveRow && aliveRow.alive === 1),
+      ok: Boolean(aliveRow && aliveRow.alive === 1 && integrityVal === 'ok'),
       app: 'MedCore',
       powered_by: 'Powered by MK',
+      facility_mode: activeMode,
       uptime_sec: Math.round(process.uptime()),
       response_ms: Date.now() - startedAt,
       timestamp: new Date().toISOString(),
       database: {
         ok: Boolean(aliveRow && aliveRow.alive === 1),
-        journal_mode: journalRow ? String(Object.values(journalRow)[0] || '').toLowerCase() : 'unknown',
+        wal_mode: journalMode === 'wal',
+        journal_mode: journalMode,
+        integrity: integrityVal,
         synchronous: syncRow ? Number(Object.values(syncRow)[0]) : null,
         foreign_keys: fkRow ? Boolean(Number(Object.values(fkRow)[0])) : false,
         busy_timeout_ms: busyRow ? Number(Object.values(busyRow)[0]) : 0
@@ -6702,6 +6778,13 @@ async function startServer() {
       dbPath: db.DB_PATH,
       configPath: storageConfig.resolveStorageConfigPath(process.env, Boolean(process.pkg))
     });
+    const integrityBoot = await db.verifyAndRecoverDatabase({
+      backupsDir: runtimePaths.backupsDir,
+      logger: errorLogger
+    });
+    if (integrityBoot.recovered) {
+      systemLog.log('warn', 'database.auto_recovered', integrityBoot);
+    }
     await db.initDatabase();
     try {
       const initialSettings = await db.getCenterSettings();
@@ -6745,6 +6828,64 @@ async function startServer() {
       }, 6 * 60 * 60 * 1000);
       autoBackupTimer.unref();
     }
+    // Background PACS MWL Retry Worker (runs every 45s; strictly no-op in lab/clinic/physio modes)
+    const pacsRetryTimer = setInterval(async () => {
+      try {
+        const settings = await db.getCenterSettings();
+        const modeKey = licensing.getFacilityModeMeta(settings && settings.facility_mode).mode;
+        if (modeKey !== 'radiology' && modeKey !== 'polyclinic') return;
+        const pacsCfg = pacsService.getConfig();
+        if (!pacsCfg.orthancUrl && !pacsCfg.mwlDir) return;
+        const pendingStudies = await db.all(
+          `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor
+           FROM studies s
+           INNER JOIN patients p ON p.id = s.patient_id
+           WHERE s.worklist_sync_status = 'pending'
+             AND COALESCE(s.worklist_retry_count, 0) < 10
+             AND s.modality IN ('X-Ray', 'CT', 'MRI', 'US')
+             AND s.status NOT IN ('cancelled', 'rescheduled')
+           ORDER BY s.id ASC
+           LIMIT 10`
+        );
+        for (const row of pendingStudies) {
+          try {
+            const mwlResult = await pacsService.pushModalityWorklist(row, settings);
+            if (mwlResult && mwlResult.pushed) {
+              await db.run(
+                `UPDATE studies
+                 SET pacs_status = 'mwl_pushed',
+                     worklist_sync_status = 'synced',
+                     mwl_pushed_at = CURRENT_TIMESTAMP
+                 WHERE id = ?`,
+                [row.id]
+              );
+            } else {
+              const nextRetry = (Number(row.worklist_retry_count) || 0) + 1;
+              await db.run(
+                `UPDATE studies
+                 SET worklist_retry_count = ?,
+                     worklist_sync_status = CASE WHEN ? >= 10 THEN 'failed' ELSE 'pending' END
+                 WHERE id = ?`,
+                [nextRetry, nextRetry, row.id]
+              );
+            }
+          } catch (retryErr) {
+            logNonFatal(`pacsRetryWorker.study_${row.id}`, retryErr);
+            const nextRetry = (Number(row.worklist_retry_count) || 0) + 1;
+            await db.run(
+              `UPDATE studies
+               SET worklist_retry_count = ?,
+                   worklist_sync_status = CASE WHEN ? >= 10 THEN 'failed' ELSE 'pending' END
+               WHERE id = ?`,
+              [nextRetry, nextRetry, row.id]
+            ).catch((e) => logNonFatal('pacsRetryWorker.updateRetry', e));
+          }
+        }
+      } catch (err) {
+        logNonFatal('pacsRetryWorker', err);
+      }
+    }, 45 * 1000);
+    pacsRetryTimer.unref();
     // Service-mode graceful stop handshake (Windows only, no-op elsewhere).
     watchServiceStopRequests();
     // Administrator-configured scheduled backups (full archive or .db snapshot)
