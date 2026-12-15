@@ -226,13 +226,19 @@ namespace ManzoumaWordHelper
         string _pacsUrl = "";
 
         // UI Controls
+        Label _lblBrand;
         Label _lblPatientName;
         Label _lblMeta;
+        Label _lblPhysioBanner;
         Label _lblStageBadge;
         Label _lblSyncStatus;
         TextBox _txtSignature;
+        Button _btnFinal;
         Button _btnPacs;
+        Button _btnSpecialtyAction;
         TabControl _tabs;
+        TabPage _tabPriors;
+        string _effectiveMode = "radiology";
         FlowLayoutPanel _tplListPanel;
         RadioButton _rbPersonalTpl;
         RadioButton _rbCenterTpl;
@@ -287,13 +293,14 @@ namespace ManzoumaWordHelper
 
             // Top bar
             var topBar = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(11, 31, 58), Padding = new Padding(8, 0, 8, 0) };
-            var lblBrand = new Label { Text = "⚡ Manzouma RIS", ForeColor = Color.White, Font = new Font("Tahoma", 9.5f, FontStyle.Bold), AutoSize = true, Dock = DockStyle.Left, TextAlign = ContentAlignment.MiddleLeft };
+            _lblBrand = new Label { Text = "⚡ MedCore — المساعد الطبي", ForeColor = Color.White, Font = new Font("Tahoma", 9f, FontStyle.Bold), AutoSize = true, Dock = DockStyle.Left, TextAlign = ContentAlignment.MiddleLeft };
             _lblSyncStatus = new Label { Text = "جاري التحميل...", ForeColor = Color.FromArgb(153, 246, 228), Font = new Font("Tahoma", 8f, FontStyle.Bold), AutoSize = true, Dock = DockStyle.Right, TextAlign = ContentAlignment.MiddleRight };
             topBar.Controls.Add(_lblSyncStatus);
-            topBar.Controls.Add(lblBrand);
+            topBar.Controls.Add(_lblBrand);
 
             // Case Card
-            var casePanel = new Panel { Dock = DockStyle.Top, Height = 200, BackColor = Color.White, Padding = new Padding(8) };
+            var casePanel = new Panel { Dock = DockStyle.Top, Height = 222, BackColor = Color.White, Padding = new Padding(8) };
+            _lblPhysioBanner = new Label { Text = "", Font = new Font("Tahoma", 8f, FontStyle.Bold), BackColor = Color.FromArgb(238, 242, 255), ForeColor = Color.FromArgb(55, 48, 163), TextAlign = ContentAlignment.MiddleCenter, Location = new Point(8, 194), Size = new Size(328, 22), Visible = false };
             _lblPatientName = new Label { Text = "جاري تحميل بيانات الحالة...", Font = new Font("Tahoma", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(15, 23, 42), Location = new Point(8, 8), Size = new Size(235, 22), AutoEllipsis = true };
             _lblStageBadge = new Label { Text = "قيد التحميل", Font = new Font("Tahoma", 7.5f, FontStyle.Bold), BackColor = Color.FromArgb(226, 232, 240), ForeColor = Color.FromArgb(51, 65, 85), TextAlign = ContentAlignment.MiddleCenter, Location = new Point(250, 8), Size = new Size(85, 20) };
             _lblMeta = new Label { Text = "—", Font = new Font("Tahoma", 8f), ForeColor = Color.FromArgb(71, 85, 105), Location = new Point(8, 34), Size = new Size(328, 22), AutoEllipsis = true };
@@ -303,29 +310,32 @@ namespace ManzoumaWordHelper
 
             var btnDraft = MakeActionBtn("Draft", Color.FromArgb(241, 245, 249), Color.FromArgb(15, 23, 42), 8, 94, 78);
             var btnPartial = MakeActionBtn("Partial", Color.FromArgb(254, 243, 199), Color.FromArgb(146, 64, 14), 92, 94, 78);
-            var btnFinal = MakeActionBtn("Final ✓", Color.FromArgb(15, 118, 110), Color.White, 176, 94, 78);
+            _btnFinal = MakeActionBtn("اعتماد ✓", Color.FromArgb(15, 118, 110), Color.White, 176, 94, 78);
             var btnPrint = MakeActionBtn("Print 🖨", Color.FromArgb(15, 59, 104), Color.White, 260, 94, 76);
 
             btnDraft.Click += (s, e) => SyncReportFromButton("draft", false);
             btnPartial.Click += (s, e) => SyncReportFromButton("partial", false);
-            btnFinal.Click += (s, e) => FinalizeReport();
+            _btnFinal.Click += (s, e) => FinalizeReport();
             btnPrint.Click += (s, e) => PrintFinalReport();
 
             var btnGuard = MakeActionBtn("🛡 فحص الجودة", Color.FromArgb(248, 250, 252), Color.FromArgb(30, 41, 59), 8, 134, 112);
             _btnPacs = MakeActionBtn("🩻 صور PACS", Color.FromArgb(240, 253, 250), Color.FromArgb(15, 118, 110), 126, 134, 112);
             _btnPacs.Visible = false;
+            _btnSpecialtyAction = MakeActionBtn("إدراج جدول", Color.FromArgb(238, 242, 255), Color.FromArgb(49, 46, 129), 126, 134, 112);
+            _btnSpecialtyAction.Visible = false;
             var btnRefresh = MakeActionBtn("↻ تحديث", Color.FromArgb(248, 250, 252), Color.FromArgb(30, 41, 59), 244, 134, 92);
 
             btnGuard.Click += (s, e) => RunClinicalGuard();
             _btnPacs.Click += (s, e) => OpenSafeHttpUrl(_pacsUrl);
+            _btnSpecialtyAction.Click += (s, e) => RunSpecialtyInsertAction();
             btnRefresh.Click += (s, e) => LoadContextAsync();
 
             var lblHint = new Label { Text = "يتم الحفظ تلقائياً عند الضغط على Ctrl+S داخل Word", Font = new Font("Tahoma", 7.5f), ForeColor = Color.FromArgb(100, 116, 139), Location = new Point(8, 172), Size = new Size(328, 18) };
 
             casePanel.Controls.AddRange(new Control[] {
                 _lblPatientName, _lblStageBadge, _lblMeta, lblSig, _txtSignature,
-                btnDraft, btnPartial, btnFinal, btnPrint,
-                btnGuard, _btnPacs, btnRefresh, lblHint
+                btnDraft, btnPartial, _btnFinal, btnPrint,
+                btnGuard, _btnPacs, _btnSpecialtyAction, btnRefresh, lblHint, _lblPhysioBanner
             });
 
             // Tabs
@@ -383,9 +393,9 @@ namespace ManzoumaWordHelper
             tabSnip.Controls.Add(snipAdd);
 
             // Tab 3: Priors
-            var tabPriors = new TabPage("السابقة");
+            _tabPriors = new TabPage("السابقة");
             _priorsPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6) };
-            tabPriors.Controls.Add(_priorsPanel);
+            _tabPriors.Controls.Add(_priorsPanel);
 
             // Tab 4: Patient Record
             var tabRecord = new TabPage("بطاقة المريض");
@@ -399,7 +409,7 @@ namespace ManzoumaWordHelper
             tabRecord.Controls.Add(_rtbRecord);
             tabRecord.Controls.Add(recBottom);
 
-            _tabs.TabPages.AddRange(new TabPage[] { tabTpl, tabSnip, tabPriors, tabRecord });
+            _tabs.TabPages.AddRange(new TabPage[] { tabTpl, tabSnip, _tabPriors, tabRecord });
 
             Controls.Add(_tabs);
             Controls.Add(casePanel);
@@ -875,9 +885,131 @@ namespace ManzoumaWordHelper
             });
         }
 
+        void RunSpecialtyInsertAction()
+        {
+            if (string.Equals(_effectiveMode, "lab", StringComparison.OrdinalIgnoreCase))
+            {
+                string labTableHtml =
+                    "<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\" style=\"border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:10.5pt;direction:ltr;text-align:left;\">" +
+                    "<thead><tr style=\"background:#0f766e;color:#ffffff;font-weight:bold;\">" +
+                    "<th>Test Name</th><th>Result</th><th>Unit</th><th>Reference Range</th>" +
+                    "</tr></thead><tbody>" +
+                    "<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>" +
+                    "<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>" +
+                    "<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>" +
+                    "</tbody></table><p></p>";
+                InsertHtmlIntoWord(labTableHtml, "Test Name\tResult\tUnit\tReference Range\n");
+            }
+            else if (string.Equals(_effectiveMode, "clinic", StringComparison.OrdinalIgnoreCase))
+            {
+                string rxHtml =
+                    "<div style=\"font-family:Arial,sans-serif;font-size:11pt;line-height:1.6;\">" +
+                    "<p><strong>Diagnosis / التشخيص:</strong> </p>" +
+                    "<p><strong>Rx / العلاج الموصوف:</strong></p>" +
+                    "<ol><li>&nbsp;</li><li>&nbsp;</li></ol>" +
+                    "<p><strong>Instructions &amp; Follow-up / التعليمات والمتابعة:</strong> </p>" +
+                    "</div>";
+                InsertHtmlIntoWord(rxHtml, "Diagnosis:\n\nRx:\n1. \n2. \n\nInstructions & Follow-up:\n");
+            }
+        }
+
         void ApplyContext(Dictionary<string, object> ctx)
         {
             if (ctx == null) return;
+
+            _effectiveMode = ctx.ContainsKey("effective_mode")
+                ? Convert.ToString(ctx["effective_mode"] ?? "radiology").Trim().ToLowerInvariant()
+                : "radiology";
+            bool pacsEnabled = ctx.ContainsKey("pacs_enabled")
+                ? Convert.ToBoolean(ctx["pacs_enabled"])
+                : string.Equals(_effectiveMode, "radiology", StringComparison.OrdinalIgnoreCase);
+
+            var modeUi = ctx.ContainsKey("mode_ui") ? ctx["mode_ui"] as Dictionary<string, object> : null;
+            string examLabel = "الفحص";
+            if (modeUi != null)
+            {
+                string uiTitle = Convert.ToString(modeUi.ContainsKey("title") ? modeUi["title"] : "");
+                string priorLabel = Convert.ToString(modeUi.ContainsKey("prior_label") ? modeUi["prior_label"] : "");
+                string approveBtn = Convert.ToString(modeUi.ContainsKey("approve_btn") ? modeUi["approve_btn"] : "");
+                string exLbl = Convert.ToString(modeUi.ContainsKey("exam_label") ? modeUi["exam_label"] : "");
+                if (!string.IsNullOrWhiteSpace(uiTitle))
+                {
+                    Text = "MedCore — " + uiTitle;
+                    if (_lblBrand != null) _lblBrand.Text = "⚡ " + uiTitle;
+                }
+                if (!string.IsNullOrWhiteSpace(priorLabel) && _tabPriors != null) _tabPriors.Text = priorLabel;
+                if (!string.IsNullOrWhiteSpace(approveBtn) && _btnFinal != null) _btnFinal.Text = approveBtn;
+                if (!string.IsNullOrWhiteSpace(exLbl)) examLabel = exLbl;
+            }
+
+            // Configure specialty-specific action button & strictly hide PACS outside radiology
+            if (_btnSpecialtyAction != null)
+            {
+                if (_effectiveMode == "lab")
+                {
+                    _btnSpecialtyAction.Text = "📊 جدول تحليل";
+                    _btnSpecialtyAction.Visible = true;
+                }
+                else if (_effectiveMode == "clinic")
+                {
+                    _btnSpecialtyAction.Text = "💊 هيكل روشتة";
+                    _btnSpecialtyAction.Visible = true;
+                }
+                else
+                {
+                    _btnSpecialtyAction.Visible = false;
+                }
+            }
+
+            // Physio package remaining sessions banner
+            if (_lblPhysioBanner != null)
+            {
+                var pkgInfo = ctx.ContainsKey("physio_package_info") ? ctx["physio_package_info"] as Dictionary<string, object> : null;
+                if (_effectiveMode == "physio" && pkgInfo != null)
+                {
+                    int rem = pkgInfo.ContainsKey("remaining_sessions") ? Convert.ToInt32(pkgInfo["remaining_sessions"]) : 0;
+                    int tot = pkgInfo.ContainsKey("total_sessions") ? Convert.ToInt32(pkgInfo["total_sessions"]) : 0;
+                    _lblPhysioBanner.Text = rem <= 1
+                        ? "⚠ الباقة: متبقي " + rem + " من " + tot + " جلسة — يُنصح بتجديد الباقة"
+                        : "الباقة: متبقي " + rem + " من " + tot + " جلسة";
+                    _lblPhysioBanner.BackColor = rem <= 1 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(238, 242, 255);
+                    _lblPhysioBanner.ForeColor = rem <= 1 ? Color.FromArgb(153, 27, 27) : Color.FromArgb(55, 48, 163);
+                    _lblPhysioBanner.Visible = true;
+                }
+                else
+                {
+                    _lblPhysioBanner.Visible = false;
+                }
+            }
+
+            // Load mode-specific quick snippets from server context (+ user custom snippets)
+            var serverSnips = ctx.ContainsKey("quick_snippets") ? ctx["quick_snippets"] as System.Collections.ArrayList : null;
+            if (serverSnips != null && serverSnips.Count > 0)
+            {
+                var merged = new List<SnippetItem>();
+                try
+                {
+                    if (File.Exists(_customSnippetsPath))
+                    {
+                        var custom = _json.Deserialize<List<SnippetItem>>(File.ReadAllText(_customSnippetsPath, Encoding.UTF8));
+                        if (custom != null) merged.AddRange(custom);
+                    }
+                }
+                catch { }
+                foreach (Dictionary<string, object> item in serverSnips)
+                {
+                    merged.Add(new SnippetItem
+                    {
+                        code = Convert.ToString(item.ContainsKey("code") ? item["code"] : "#"),
+                        title = Convert.ToString(item.ContainsKey("title") ? item["title"] : ""),
+                        modality = _effectiveMode.ToUpperInvariant(),
+                        text = Convert.ToString(item.ContainsKey("text") ? item["text"] : "")
+                    });
+                }
+                _snippets = merged;
+                RenderSnippets();
+            }
+
             var study = ctx.ContainsKey("study") ? ctx["study"] as Dictionary<string, object> : null;
             if (study != null)
             {
@@ -886,29 +1018,32 @@ namespace ManzoumaWordHelper
                 string mod = Convert.ToString(study.ContainsKey("modality") ? study["modality"] : "");
                 string sname = Convert.ToString(study.ContainsKey("study_name") ? study["study_name"] : "");
                 string acc = Convert.ToString(study.ContainsKey("accession_number") ? study["accession_number"] : "");
-                _lblMeta.Text = string.Join(" · ", new[] { age, mod, sname, acc });
+                _lblMeta.Text = examLabel + ": " + string.Join(" · ", new[] { age, mod, sname, acc });
                 SetStageBadge(Convert.ToString(study.ContainsKey("status") ? study["status"] : "waiting"));
-                _pacsUrl = Convert.ToString(study.ContainsKey("pacs_viewer_url") ? study["pacs_viewer_url"] : "");
-                _btnPacs.Visible = !string.IsNullOrEmpty(_pacsUrl);
+                _pacsUrl = pacsEnabled ? Convert.ToString(study.ContainsKey("pacs_viewer_url") ? study["pacs_viewer_url"] : "") : "";
+                _btnPacs.Visible = pacsEnabled && !string.IsNullOrEmpty(_pacsUrl);
                 if (string.IsNullOrWhiteSpace(_txtSignature.Text) && study.ContainsKey("signature_name"))
                     _txtSignature.Text = Convert.ToString(study["signature_name"] ?? "");
             }
 
             _priorsPanel.Controls.Clear();
-            var priors = ctx.ContainsKey("priorStudies") ? ctx["priorStudies"] as System.Collections.ArrayList : null;
+            var priors = ctx.ContainsKey("prior_studies")
+                ? ctx["prior_studies"] as System.Collections.ArrayList
+                : (ctx.ContainsKey("priorStudies") ? ctx["priorStudies"] as System.Collections.ArrayList : null);
             if (priors != null && priors.Count > 0)
             {
                 foreach (Dictionary<string, object> p in priors)
                 {
-                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : "فحص سابق") + " (" + Convert.ToString(p.ContainsKey("study_date") ? p["study_date"] : "") + ")";
-                    string summary = Convert.ToString(p.ContainsKey("report_summary") ? p["report_summary"] : "");
-                    var card = MakeCardButton(title, summary, () => InsertTextIntoWord("\n[Prior " + title + "]\n" + summary + "\n"));
+                    string dateVal = Convert.ToString(p.ContainsKey("created_at") ? p["created_at"] : (p.ContainsKey("study_date") ? p["study_date"] : ""));
+                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : examLabel + " سابق") + (string.IsNullOrEmpty(dateVal) ? "" : " (" + dateVal + ")");
+                    string summary = Convert.ToString(p.ContainsKey("summary") ? p["summary"] : (p.ContainsKey("report_summary") ? p["report_summary"] : ""));
+                    var card = MakeCardButton(title, summary, () => InsertTextIntoWord("\n[" + title + "]\n" + summary + "\n"));
                     _priorsPanel.Controls.Add(card);
                 }
             }
             else
             {
-                _priorsPanel.Controls.Add(new Label { Text = "لا توجد فحوصات سابقة مسجلة.", AutoSize = true, ForeColor = Color.Gray, Padding = new Padding(8) });
+                _priorsPanel.Controls.Add(new Label { Text = "لا توجد سجلات سابقة مسجلة.", AutoSize = true, ForeColor = Color.Gray, Padding = new Padding(8) });
             }
         }
 

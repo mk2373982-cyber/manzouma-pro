@@ -459,3 +459,96 @@ test('End-to-End Word Add-in & Fallback: embedded DOCX customProperties, Draft/P
     w.close();
   }
 });
+
+test('Mode-Aware Word Smart Sidebar: adapts context, PACS visibility, UI labels, snippets & physio package across lab, clinic, physio, and polyclinic', { timeout: 90000 }, async (t) => {
+  const env = await startTestServer(t, { RIS_SOFFICE_PATH: '/nonexistent/soffice' });
+  const admin = await env.login('admin', 'testadmin');
+
+  // 1. Lab mode
+  await env.call('/api/admin/facility-mode', { cookie: admin, method: 'PUT', expected: 200, body: { facility_mode: 'lab' } });
+  const labStudy = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { full_name: 'مريض معمل وورد', age: 30, gender: 'ذكر', modality: 'LAB', study_name: 'CBC', price: 120, paid_amount: 120 }
+  })).data;
+  const labCtx = (await env.call(`/api/word-addin/studies/${labStudy.id}/context`, { cookie: admin })).data;
+  assert.equal(labCtx.facility_mode, 'lab');
+  assert.equal(labCtx.effective_mode, 'lab');
+  assert.equal(labCtx.pacs_enabled, false);
+  assert.equal(labCtx.mode_ui.title, 'مساعد تقارير المعمل');
+  assert.equal(labCtx.mode_ui.prior_label, 'التحاليل السابقة للمريض');
+  assert.ok(Array.isArray(labCtx.quick_snippets) && labCtx.quick_snippets.some((s) => s.text.includes('Results verified')));
+
+  // 2. Clinic mode
+  await env.call('/api/admin/facility-mode', { cookie: admin, method: 'PUT', expected: 200, body: { facility_mode: 'clinic' } });
+  const clinicStudy = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { full_name: 'مريض عيادة وورد', age: 40, gender: 'أنثى', modality: 'CLINIC', study_name: 'كشف باطنة', price: 250, paid_amount: 250 }
+  })).data;
+  const clinicCtx = (await env.call(`/api/word-addin/studies/${clinicStudy.id}/context`, { cookie: admin })).data;
+  assert.equal(clinicCtx.facility_mode, 'clinic');
+  assert.equal(clinicCtx.effective_mode, 'clinic');
+  assert.equal(clinicCtx.pacs_enabled, false);
+  assert.equal(clinicCtx.mode_ui.title, 'مساعد العيادة والروشتة');
+  assert.ok(clinicCtx.quick_snippets.some((s) => s.text.includes('Rx / Treatment Plan')));
+
+  // 3. Physio mode with active package
+  await env.call('/api/admin/facility-mode', { cookie: admin, method: 'PUT', expected: 200, body: { facility_mode: 'physio' } });
+  const physioPat = (await env.call('/api/patients', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { full_name: 'مريض علاج طبيعي وورد', age: 45, gender: 'ذكر' }
+  })).data;
+  const pkg = (await env.call('/api/physio/packages', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { patient_id: physioPat.id, package_name: 'باقة 12 جلسة', total_sessions: 12, total_amount: 1200, paid_amount: 1200 }
+  })).data.package;
+  const checkIn = (await env.call(`/api/physio/packages/${pkg.id}/check-in`, {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { session_notes: 'تقييم أولي' }
+  })).data;
+  const physioCtx = (await env.call(`/api/word-addin/studies/${checkIn.study.id}/context`, { cookie: admin })).data;
+  assert.equal(physioCtx.facility_mode, 'physio');
+  assert.equal(physioCtx.effective_mode, 'physio');
+  assert.equal(physioCtx.pacs_enabled, false);
+  assert.equal(physioCtx.mode_ui.title, 'مساعد العلاج الطبيعي');
+  assert.ok(physioCtx.quick_snippets.some((s) => s.text.includes('Range of Motion')));
+  assert.ok(physioCtx.physio_package_info);
+  assert.equal(physioCtx.physio_package_info.total_sessions, 12);
+  assert.equal(physioCtx.physio_package_info.used_sessions, 1);
+  assert.equal(physioCtx.physio_package_info.remaining_sessions, 11);
+
+  // 4. Polyclinic mode: auto-adapts per study modality (LAB -> lab/no PACS vs CT -> radiology/PACS enabled)
+  await env.call('/api/admin/facility-mode', { cookie: admin, method: 'PUT', expected: 200, body: { facility_mode: 'polyclinic' } });
+  const polyLab = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { full_name: 'مريض مجمع معمل', age: 25, gender: 'ذكر', modality: 'LAB', study_name: 'Lipid Profile', price: 200, paid_amount: 200 }
+  })).data;
+  const polyCt = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: { full_name: 'مريض مجمع أشعة', age: 50, gender: 'ذكر', modality: 'CT', study_name: 'CT Brain', price: 600, paid_amount: 600 }
+  })).data;
+
+  const polyLabCtx = (await env.call(`/api/word-addin/studies/${polyLab.id}/context`, { cookie: admin })).data;
+  assert.equal(polyLabCtx.facility_mode, 'polyclinic');
+  assert.equal(polyLabCtx.effective_mode, 'lab');
+  assert.equal(polyLabCtx.pacs_enabled, false);
+
+  const polyCtCtx = (await env.call(`/api/word-addin/studies/${polyCt.id}/context`, { cookie: admin })).data;
+  assert.equal(polyCtCtx.facility_mode, 'polyclinic');
+  assert.equal(polyCtCtx.effective_mode, 'radiology');
+  assert.equal(polyCtCtx.pacs_enabled, true);
+  assert.equal(polyCtCtx.mode_ui.title, 'مساعد تقارير الأشعة');
+});
