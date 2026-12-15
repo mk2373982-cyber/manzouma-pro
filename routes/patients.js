@@ -1,5 +1,7 @@
 'use strict';
 
+const { formatDisplayEnglishName, formatDicomPatientName } = require('../lib/worklist-format');
+
 module.exports = function registerPatientRoutes(app, {
   db,
   requireAuth,
@@ -254,6 +256,23 @@ module.exports = function registerPatientRoutes(app, {
     }
   });
 
+  // Instant Arabic-to-English patient name preview (checks learned overrides first)
+  app.get('/api/patients/transliterate', requireAuth, async (req, res) => {
+    try {
+      const rawName = cleanText(req.query.name || '', 150);
+      if (!rawName) {
+        return res.json({ english_name: '', dicom_name: '' });
+      }
+      const overridesMap = await db.getTransliterationOverridesMap();
+      const english_name = formatDisplayEnglishName(rawName, overridesMap);
+      const dicom_name = formatDicomPatientName(english_name || rawName, overridesMap);
+      res.json({ english_name, dicom_name });
+    } catch (err) {
+      console.error('GET /api/patients/transliterate error:', err);
+      res.status(500).json({ error: 'تعذر تحويل الاسم إلى الإنجليزية.' });
+    }
+  });
+
   // Every ID-based patient route shares the same provider visibility gate.
   app.use('/api/patients/:id', requireAuth, enforcePatientProviderScope);
 
@@ -324,13 +343,19 @@ module.exports = function registerPatientRoutes(app, {
       const gender = req.body.gender === 'أنثى' ? 'أنثى' : 'ذكر';
       const phone = cleanText(req.body.phone, 40);
       const referring_doctor = cleanText(req.body.referring_doctor, 120);
+      const rawEnglishName = req.body.english_name !== undefined ? cleanText(req.body.english_name, 150) : '';
       const created = await db.withTransaction(async (tx) => {
+        const overridesMap = await db.getTransliterationOverridesMap(tx);
+        const english_name = rawEnglishName || formatDisplayEnglishName(full_name, overridesMap);
         const patient_code = await db.generatePatientCode(tx);
         const result = await tx.run(
-          `INSERT INTO patients (patient_code, full_name, age, gender, phone, referring_doctor)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [patient_code, full_name, age, gender, phone, referring_doctor]
+          `INSERT INTO patients (patient_code, full_name, english_name, age, gender, phone, referring_doctor)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [patient_code, full_name, english_name, age, gender, phone, referring_doctor]
         );
+        if (rawEnglishName) {
+          await db.learnTransliterationOverrides(full_name, rawEnglishName, tx);
+        }
         return tx.get(`SELECT * FROM patients WHERE id = ?`, [result.lastID]);
       });
       res.status(201).json(created);
@@ -368,11 +393,17 @@ module.exports = function registerPatientRoutes(app, {
       const referring_doctor = req.body.referring_doctor !== undefined
         ? cleanText(req.body.referring_doctor, 120)
         : existing.referring_doctor;
+      const english_name = req.body.english_name !== undefined
+        ? cleanText(req.body.english_name, 150)
+        : (existing.english_name || '');
 
       await db.run(
-        `UPDATE patients SET full_name = ?, age = ?, gender = ?, phone = ?, referring_doctor = ? WHERE id = ?`,
-        [full_name, age, gender, phone, referring_doctor, id]
+        `UPDATE patients SET full_name = ?, english_name = ?, age = ?, gender = ?, phone = ?, referring_doctor = ? WHERE id = ?`,
+        [full_name, english_name, age, gender, phone, referring_doctor, id]
       );
+      if (req.body.english_name !== undefined && english_name) {
+        await db.learnTransliterationOverrides(full_name, english_name);
+      }
       const updated = await db.get(`SELECT * FROM patients WHERE id = ?`, [id]);
       res.json(updated);
     } catch (err) {

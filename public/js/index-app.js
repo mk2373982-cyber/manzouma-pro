@@ -53,6 +53,7 @@
     studyForm: document.getElementById('studyForm'),
     selectedPatientId: document.getElementById('selected_patient_id'),
     fullName: document.getElementById('full_name'),
+    patientEnglishName: document.getElementById('patientEnglishName'),
     age: document.getElementById('age'),
     gender: document.getElementById('gender'),
     phone: document.getElementById('phone'),
@@ -541,6 +542,10 @@
   function selectExistingPatient(patient) {
     els.selectedPatientId.value = patient.id;
     els.fullName.value = patient.full_name || '';
+    if (els.patientEnglishName) {
+      els.patientEnglishName.value = patient.english_name || '';
+      els.patientEnglishName.dataset.manual = patient.english_name ? '1' : '0';
+    }
     els.age.value = patient.age ?? '';
     els.gender.value = patient.gender || 'ذكر';
     els.phone.value = patient.phone || '';
@@ -585,6 +590,10 @@
   function resetFormCompletely() {
     clearSelectedPatient();
     els.studyForm.reset();
+    if (els.patientEnglishName) {
+      els.patientEnglishName.value = '';
+      els.patientEnglishName.dataset.manual = '0';
+    }
     const presetHidden = document.getElementById('selected_preset_id');
     if (presetHidden) presetHidden.value = '';
     const defaultMod = RIS.facilityMode?.getModeConfig?.()?.modalities?.[0] || 'X-Ray';
@@ -663,6 +672,32 @@
 
   els.fullName?.addEventListener('input', scheduleDuplicateCheck);
   els.phone?.addEventListener('input', scheduleDuplicateCheck);
+
+  // Instant Arabic-to-English preview (250ms debounce) unless manually edited
+  let transliterateDebounce = null;
+  els.patientEnglishName?.addEventListener('input', () => {
+    if (els.patientEnglishName) {
+      els.patientEnglishName.dataset.manual = els.patientEnglishName.value.trim() ? '1' : '0';
+    }
+  });
+  els.fullName?.addEventListener('input', () => {
+    if (!els.patientEnglishName || els.patientEnglishName.dataset.manual === '1') return;
+    clearTimeout(transliterateDebounce);
+    const val = els.fullName.value.trim();
+    if (!val) {
+      els.patientEnglishName.value = '';
+      return;
+    }
+    transliterateDebounce = setTimeout(async () => {
+      if (!els.patientEnglishName || els.patientEnglishName.dataset.manual === '1') return;
+      try {
+        const res = await RIS.apiFetch(`/api/patients/transliterate?name=${encodeURIComponent(val)}`);
+        if (els.patientEnglishName && els.patientEnglishName.dataset.manual !== '1') {
+          els.patientEnglishName.value = res.english_name || '';
+        }
+      } catch (_) {}
+    }, 250);
+  });
 
   els.duplicatePatientList?.addEventListener('click', async (e) => {
     const attachBtn = e.target.closest('button[data-dup-attach]');
@@ -1708,6 +1743,7 @@
       const payload = {
         patient_id: els.selectedPatientId.value || undefined,
         full_name: els.fullName.value.trim(),
+        english_name: els.patientEnglishName ? els.patientEnglishName.value.trim() : undefined,
         age: els.age.value !== '' ? Number(els.age.value) : null,
         gender: els.gender.value,
         phone: els.phone.value.trim(),

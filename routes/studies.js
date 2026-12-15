@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
+const { formatDisplayEnglishName } = require('../lib/worklist-format');
 
 module.exports = function registerStudyRoutes(app, deps) {
   const {
@@ -356,10 +357,15 @@ module.exports = function registerStudyRoutes(app, deps) {
           const updatedPhone = req.body.phone !== undefined && cleanText(req.body.phone, 40)
             ? cleanText(req.body.phone, 40)
             : existingPatient.phone;
+          const providedEnglish = req.body.english_name !== undefined ? cleanText(req.body.english_name, 150) : '';
+          const updatedEnglish = providedEnglish || existingPatient.english_name || '';
           await tx.run(
-            `UPDATE patients SET referring_doctor = ?, phone = ? WHERE id = ?`,
-            [updatedDoc, updatedPhone, patientId]
+            `UPDATE patients SET referring_doctor = ?, phone = ?, english_name = ? WHERE id = ?`,
+            [updatedDoc, updatedPhone, updatedEnglish, patientId]
           );
+          if (providedEnglish) {
+            await db.learnTransliterationOverrides(existingPatient.full_name, providedEnglish, tx);
+          }
         } else {
           const full_name = cleanText(req.body.full_name || req.body.patient_name, 150);
           if (!full_name) {
@@ -378,13 +384,19 @@ module.exports = function registerStudyRoutes(app, deps) {
           const gender = genderRaw === 'أنثى' ? 'أنثى' : 'ذكر';
           const phone = cleanText(req.body.phone, 40);
           const referring_doctor = cleanText(req.body.referring_doctor, 120);
+          const rawEnglishName = req.body.english_name !== undefined ? cleanText(req.body.english_name, 150) : '';
+          const overridesMap = await db.getTransliterationOverridesMap(tx);
+          const english_name = rawEnglishName || formatDisplayEnglishName(full_name, overridesMap);
           const patient_code = await db.generatePatientCode(tx);
 
           const patResult = await tx.run(
-            `INSERT INTO patients (patient_code, full_name, age, gender, phone, referring_doctor)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [patient_code, full_name, age, gender, phone, referring_doctor]
+            `INSERT INTO patients (patient_code, full_name, english_name, age, gender, phone, referring_doctor)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [patient_code, full_name, english_name, age, gender, phone, referring_doctor]
           );
+          if (rawEnglishName) {
+            await db.learnTransliterationOverrides(full_name, rawEnglishName, tx);
+          }
           patientId = patResult.lastID;
         }
 
@@ -456,6 +468,7 @@ module.exports = function registerStudyRoutes(app, deps) {
           `SELECT s.*,
                   p.patient_code,
                   p.full_name,
+                  p.english_name,
                   p.age,
                   p.gender,
                   p.phone,
@@ -756,6 +769,7 @@ module.exports = function registerStudyRoutes(app, deps) {
           `SELECT s.*,
                   p.patient_code,
                   p.full_name,
+                  p.english_name,
                   p.age,
                   p.gender,
                   p.phone,

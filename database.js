@@ -794,6 +794,17 @@ async function createExtensionTablesIfNeeded() {
     )
   `);
   await run('CREATE INDEX IF NOT EXISTS idx_unmatched_pacs_linked ON unmatched_pacs_studies(linked_study_id, received_at)');
+  const patientCols = new Set((await all('PRAGMA table_info(patients)')).map((c) => c.name));
+  if (!patientCols.has('english_name')) {
+    await run("ALTER TABLE patients ADD COLUMN english_name TEXT DEFAULT ''");
+  }
+  await run(`
+    CREATE TABLE IF NOT EXISTS name_transliteration_overrides (
+      arabic_token TEXT PRIMARY KEY,
+      english_token TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
   await run('UPDATE studies SET performing_provider_id = assigned_doctor_id WHERE performing_provider_id IS NULL AND assigned_doctor_id IS NOT NULL');
   await run('UPDATE studies SET total_amount = price WHERE ROUND(total_amount, 2) = 0 AND ROUND(price, 2) > 0');
   await run("UPDATE studies SET report_stage = 'final' WHERE status = 'completed' AND report_stage = 'none'");
@@ -2083,6 +2094,49 @@ async function verifyAndRecoverDatabase({ backupsDir, logger } = {}) {
   };
 }
 
+async function getTransliterationOverridesMap(conn = null) {
+  const runner = conn || { all };
+  const rows = await runner.all('SELECT arabic_token, english_token FROM name_transliteration_overrides').catch(() => []);
+  const map = {};
+  for (const r of rows) {
+    if (r && r.arabic_token && r.english_token) {
+      map[String(r.arabic_token).trim()] = String(r.english_token).trim();
+    }
+  }
+  return map;
+}
+
+async function learnTransliterationOverrides(arabicFullName, englishFullName, conn = null) {
+  const arRaw = String(arabicFullName || '').trim();
+  const enRaw = String(englishFullName || '').trim();
+  if (!arRaw || !enRaw || !/[\u0600-\u06FF]/.test(arRaw)) return 0;
+  const {
+    mergeArabicCompoundTokens,
+    transliterateArabicWord
+  } = require('./lib/worklist-format');
+  const arTokens = mergeArabicCompoundTokens(arRaw.split(/\s+/)).filter((t) => /[\u0600-\u06FF]/.test(t));
+  const enTokens = enRaw.replace(/\^/g, ' ').split(/\s+/).map((t) => t.replace(/[^A-Za-z0-9'-]/g, '')).filter(Boolean);
+  if (!arTokens.length || arTokens.length !== enTokens.length) return 0;
+
+  const runner = conn || { run };
+  let learned = 0;
+  for (let i = 0; i < arTokens.length; i++) {
+    const arTok = arTokens[i];
+    const enTok = enTokens[i];
+    const defaultTrans = transliterateArabicWord(arTok, null);
+    if (enTok.toUpperCase() !== defaultTrans.toUpperCase()) {
+      await runner.run(
+        `INSERT INTO name_transliteration_overrides (arabic_token, english_token, updated_at)
+         VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(arabic_token) DO UPDATE SET english_token = excluded.english_token, updated_at = CURRENT_TIMESTAMP`,
+        [arTok, enTok]
+      );
+      learned += 1;
+    }
+  }
+  return learned;
+}
+
 module.exports = {
   DB_PATH,
   withTransaction,
@@ -2090,6 +2144,8 @@ module.exports = {
   initDatabase,
   checkSqliteFileIntegrity,
   verifyAndRecoverDatabase,
+  getTransliterationOverridesMap,
+  learnTransliterationOverrides,
   openConnection,
   closeConnection,
   createSnapshot,

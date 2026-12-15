@@ -470,3 +470,59 @@ test('Phase 3 Interoperability: smart webhook PatientID+Modality matching, unmat
   const zipBuf = Buffer.from(await zipResp.arrayBuffer());
   assert.equal(zipBuf.subarray(0, 2).toString('ascii'), 'PK', 'ZIP download must start with PK header');
 });
+
+test('3-Layer Arabic-to-English Name Engine: expanded dictionary, self-learning overrides & priority in DICOM .wl and Word context', { timeout: 60000 }, async (t) => {
+  const { formatDisplayEnglishName, formatDicomPatientName } = require('../lib/worklist-format');
+
+  // 1. Expanded Egyptian & compound names dictionary
+  assert.equal(formatDisplayEnglishName('كريم عبد الرحمن محمود'), 'Karim Abdelrahman Mahmoud');
+  assert.equal(formatDisplayEnglishName('فاطمة عبد الله الشناوي'), 'Fatma Abdallah Elshenawy');
+  assert.equal(formatDicomPatientName('كريم عبد الرحمن محمود'), 'MAHMOUD^KARIM ABDELRAHMAN');
+
+  // 2. End-to-end self-learning overrides + priority in DICOM .wl and Word context
+  const mwlDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ris-wl-en-'));
+  t.after(() => fs.rmSync(mwlDir, { recursive: true, force: true }));
+  const env = await startTestServer(t, {
+    ORTHANC_URL: '',
+    ORTHANC_MWL_DIR: mwlDir,
+    RIS_SOFFICE_PATH: '/nonexistent/soffice'
+  });
+  const admin = await env.login('admin', 'testadmin');
+
+  // Preview endpoint before learning
+  const previewBefore = (await env.call(`/api/patients/transliterate?name=${encodeURIComponent('يوسف الشاذلي')}`, { cookie: admin })).data;
+  assert.equal(previewBefore.english_name, 'Youssef Elshazly');
+  assert.equal(previewBefore.dicom_name, 'ELSHAZLY^YOUSSEF');
+
+  // Reception manually corrects "يوسف" -> "Yousef" and "الشاذلي" -> "Al-Shazly" when registering patient + study
+  const study1 = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: {
+      full_name: 'يوسف الشاذلي',
+      english_name: 'Yousef Al-Shazly',
+      age: 34,
+      gender: 'ذكر',
+      modality: 'CT',
+      study_name: 'CT Brain',
+      price: 400,
+      paid_amount: 400
+    }
+  })).data;
+  assert.equal(study1.english_name, 'Yousef Al-Shazly');
+
+  // Verify binary .wl file prioritizes saved patient.english_name ("AL-SHAZLY^YOUSEF")
+  const wlPath = path.join(mwlDir, `${study1.accession_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.wl`);
+  assert.equal(fs.existsSync(wlPath), true);
+  const wlAscii = fs.readFileSync(wlPath).toString('latin1');
+  assert.ok(wlAscii.includes('AL-SHAZLY^YOUSEF'), 'Binary .wl must use saved english_name override');
+
+  // Verify Word context exposes saved english_name
+  const wordCtx = (await env.call(`/api/word-addin/studies/${study1.id}/context`, { cookie: admin })).data;
+  assert.equal(wordCtx.study.english_name, 'Yousef Al-Shazly');
+
+  // Verify self-learning: a NEW patient with the token "يوسف" automatically receives the learned "Yousef"
+  const previewAfter = (await env.call(`/api/patients/transliterate?name=${encodeURIComponent('يوسف محمد')}`, { cookie: admin })).data;
+  assert.equal(previewAfter.english_name, 'Yousef Mohamed');
+});

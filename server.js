@@ -4152,7 +4152,7 @@ async function assertReportAuthor(study, user) {
   }
 }
 async function reportStudy(tx, id) {
-  return tx.get(`SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor,
+  return tx.get(`SELECT s.*, p.patient_code, p.full_name, p.english_name, p.age, p.gender, p.phone, p.referring_doctor,
     doc.full_name AS assigned_doctor_name, doc.username AS assigned_doctor_username
     FROM studies s JOIN patients p ON p.id=s.patient_id LEFT JOIN users doc ON doc.id=s.assigned_doctor_id WHERE s.id=?`, [id]);
 }
@@ -7009,7 +7009,7 @@ async function startServer() {
         const pacsCfg = pacsService.getConfig();
         if (!pacsCfg.orthancUrl && !pacsCfg.mwlDir) return;
         const pendingStudies = await db.all(
-          `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor
+          `SELECT s.*, p.patient_code, p.full_name, p.english_name, p.age, p.gender, p.phone, p.referring_doctor
            FROM studies s
            INNER JOIN patients p ON p.id = s.patient_id
            WHERE s.worklist_sync_status = 'pending'
