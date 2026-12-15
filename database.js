@@ -2,7 +2,7 @@ const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const licensing = require('./lib/licensing');
+const facilityModes = require('./lib/facility-modes');
 const { resolveRuntimePaths } = require('./lib/runtime-paths');
 
 const DB_PATH = resolveRuntimePaths().dbPath;
@@ -1207,12 +1207,12 @@ async function getSystemLicenseState(_options = null) {
   try {
     const row = await get(`SELECT facility_type FROM center_settings WHERE id = 1`);
     const candidate = String((row && row.facility_type) || '').trim().toLowerCase();
-    if (licensing.ALLOWED_FACILITY_MODES.includes(candidate)) {
+    if (facilityModes.ALLOWED_FACILITY_MODES.includes(candidate)) {
       storedMode = candidate;
     }
   } catch (_) {}
 
-  const mode = licensing.getFacilityModeMeta(storedMode);
+  const mode = facilityModes.getFacilityModeMeta(storedMode);
   return {
     is_active: true,
     status: 'active',
@@ -1227,7 +1227,7 @@ async function getSystemLicenseState(_options = null) {
     allowed_modalities: [...mode.modalities],
     capabilities: { ...mode.capabilities },
     licensed_facility_name: '',
-    features: [...licensing.KNOWN_LICENSE_FEATURES],
+    features: [...facilityModes.KNOWN_LICENSE_FEATURES],
     expires_at: 'lifetime',
     is_lifetime: true,
     days_remaining: null,
@@ -1245,7 +1245,7 @@ async function getSystemLicenseState(_options = null) {
 
 async function setFacilityMode(rawMode) {
   const mode = String(rawMode || '').trim().toLowerCase();
-  if (!licensing.ALLOWED_FACILITY_MODES.includes(mode)) {
+  if (!facilityModes.ALLOWED_FACILITY_MODES.includes(mode)) {
     const err = new Error('نوع المنشأة غير صالح.');
     err.status = 400;
     throw err;
@@ -1261,73 +1261,11 @@ async function setFacilityMode(rawMode) {
   return getCenterSettings();
 }
 
-async function activateLicenseKey(rawKey, options = null) {
-  const nowMs = getEffectiveNowMs(options);
-  const observedMaxMs = await getLatestObservedTimestampMs();
-  const lastActivityMs = options && options.lastActivityMs !== undefined
-    ? options.lastActivityMs
-    : observedMaxMs;
-
-  const verified = licensing.verifyLicenseKey(rawKey, {
-    nowMs,
-    lastActivityMs,
-    ...(options || {})
-  });
-  if (!verified.valid) {
-    const err = new Error(verified.error || 'مفتاح الترخيص غير صالح.');
-    err.status = 400;
-    err.code = verified.code || 'LICENSE_INVALID';
-    throw err;
-  }
-  const compactKey = String(rawKey).replace(/\s+/g, '');
-  const nowIso = new Date(nowMs).toISOString();
-  await run(`CREATE TABLE IF NOT EXISTS system_license (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    license_key TEXT NOT NULL DEFAULT '',
-    trial_started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    activated_at DATETIME DEFAULT NULL,
-    last_activity_at TEXT DEFAULT NULL,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-  )`);
-  try {
-    await run('ALTER TABLE system_license ADD COLUMN last_activity_at TEXT DEFAULT NULL');
-  } catch (_) {}
-  await run(
-    `INSERT INTO system_license (id, license_key, activated_at, last_activity_at, updated_at)
-     VALUES (1, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP)
-     ON CONFLICT(id) DO UPDATE SET
-       license_key = excluded.license_key,
-       activated_at = CURRENT_TIMESTAMP,
-       last_activity_at = CASE
-         WHEN system_license.last_activity_at IS NULL OR system_license.last_activity_at = '' OR excluded.last_activity_at > system_license.last_activity_at
-           THEN excluded.last_activity_at
-         ELSE system_license.last_activity_at
-       END,
-       updated_at = CURRENT_TIMESTAMP`,
-    [compactKey, nowIso]
-  );
-
-  // Mirror facility_mode into center_settings for export/display convenience,
-  // though getCenterSettings() ALWAYS re-verifies system_license.license_key.
-  await seedCenterSettingsIfEmpty();
-  const currentSettings = await get(`SELECT center_name_ar FROM center_settings WHERE id = 1`);
-  if (currentSettings && !String(currentSettings.center_name_ar || '').trim() && verified.facility_name) {
-    await run(
-      `UPDATE center_settings
-       SET facility_type = ?, center_name_ar = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = 1`,
-      [verified.facility_mode, verified.facility_name]
-    );
-  } else {
-    await run(
-      `UPDATE center_settings
-       SET facility_type = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = 1`,
-      [verified.facility_mode]
-    );
-  }
-
-  return getSystemLicenseState({ nowMs, ...(options || {}) });
+async function activateLicenseKey() {
+  const err = new Error('نظام التراخيص متوقف حالياً.');
+  err.status = 404;
+  err.code = 'LICENSE_DISABLED';
+  throw err;
 }
 
 async function getCenterSettings() {

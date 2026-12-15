@@ -481,19 +481,37 @@
         link.dataset.secretFacilityBound = '1';
         let clickCount = 0;
         let clickTimer = null;
+        let navTimer = null;
         link.addEventListener('click', (ev) => {
+          ev.preventDefault();
           clickCount += 1;
+          if (navTimer) {
+            clearTimeout(navTimer);
+            navTimer = null;
+          }
           if (clickTimer) clearTimeout(clickTimer);
-          clickTimer = setTimeout(() => { clickCount = 0; }, 2200);
+          clickTimer = setTimeout(() => { clickCount = 0; }, 3000);
+
           if (clickCount >= 5) {
-            ev.preventDefault();
             clickCount = 0;
             clearTimeout(clickTimer);
             getCurrentUser().then((user) => {
               if (user && user.role === 'admin') {
                 openSecretFacilityModeModal();
+              } else {
+                showToast('تغيير نوع المنشأة متاح لحساب المدير (Admin) فقط.', 'warning');
               }
             }).catch(() => {});
+            return;
+          }
+
+          if (clickCount === 1) {
+            const targetHref = link.getAttribute('href') || 'index.html';
+            navTimer = setTimeout(() => {
+              if (clickCount === 1) {
+                window.location.href = targetHref;
+              }
+            }, 380);
           }
         });
       }

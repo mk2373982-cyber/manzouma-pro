@@ -641,6 +641,8 @@
   function applyDoctorModeUI(doc, settingsInput, activeStudy = null) {
     if (!doc) return;
     const settings = settingsInput || (window.RIS && window.RIS.getCenterSettings ? window.RIS.getCenterSettings() : {});
+    const cfg = getModeConfig(settings);
+    const allowedSet = new Set(cfg.modalities);
     renderLicenseAlertBanner(doc, settings);
 
     const locked = Boolean(activeStudy && (activeStudy.status === 'completed' || activeStudy.status === 'cancelled'));
@@ -664,6 +666,36 @@
       pacsBtn.classList.toggle('hidden', !pacsAllowed);
       if (!pacsAllowed) pacsBtn.disabled = true;
     }
+
+    // Isolate doctor worklist modality filter pills to this facility's allowed modalities
+    const modGroup = doc.getElementById('docModFilterGroup');
+    if (modGroup) {
+      const modBtns = Array.from(modGroup.querySelectorAll('[data-doc-mod]'));
+      modBtns.forEach((btn) => {
+        const mod = btn.getAttribute('data-doc-mod');
+        if (!mod) {
+          btn.classList.toggle('hidden', cfg.modalities.length <= 1);
+          return;
+        }
+        btn.classList.toggle('hidden', !allowedSet.has(mod));
+      });
+      modGroup.classList.toggle('hidden', cfg.modalities.length <= 1);
+    }
+
+    // Filter template modality selects to match this facility's modalities
+    ['tplModalitySelect', 'tplListFilter'].forEach((selId) => {
+      const sel = doc.getElementById(selId);
+      if (!sel) return;
+      Array.from(sel.options).forEach((opt) => {
+        if (!opt.value) return;
+        const show = allowedSet.has(opt.value);
+        opt.hidden = !show;
+        opt.disabled = !show;
+      });
+      if (sel.value && !allowedSet.has(sel.value)) {
+        sel.value = sel.id === 'tplListFilter' ? '' : cfg.defaultModality;
+      }
+    });
   }
 
   function applyReceptionModeUI(doc, settingsInput) {
@@ -804,11 +836,26 @@
     renderLicenseAlertBanner(doc, settings);
     renderAdminRenewalReminderBanner(doc, settings);
 
-    // Show/hide Orthanc PACS & DICOM Worklist card based on license capabilities
+    // Show/hide Orthanc PACS & DICOM Worklist card based on facility capabilities
     const pacsSection = doc.getElementById('pacsAdminIntegrationSection');
     if (pacsSection) {
       pacsSection.classList.toggle('hidden', !cfg.capabilities.pacs);
     }
+
+    // Adapt analytics chart labels & modality tags to active facility mode
+    const chartMeta = {
+      radiology: { title: 'توزيع الحالات والإيرادات حسب الجهاز', sub: 'نسبة التشغيل والعائد لكل جهاز أشعة', tags: 'X-Ray · CT · MRI · US' },
+      lab: { title: 'توزيع التحاليل والإيرادات', sub: 'نسبة التشغيل والعائد لقسم التحاليل الطبية', tags: 'LAB' },
+      clinic: { title: 'توزيع الكشوفات والإيرادات', sub: 'نسبة التشغيل والعائد للعيادة الطبية', tags: 'CLINIC' },
+      physio: { title: 'توزيع الجلسات والإيرادات', sub: 'نسبة التشغيل والعائد لجلسات العلاج الطبيعي', tags: 'PHYSIO' },
+      polyclinic: { title: 'توزيع الحالات والإيرادات حسب القسم', sub: 'نسبة التشغيل والعائد لكل قسم طبي', tags: 'X-Ray · CT · MRI · US · LAB · CLINIC · PHYSIO' }
+    }[cfg.mode] || { title: 'توزيع الحالات والإيرادات', sub: '', tags: cfg.modalities.join(' · ') };
+    const chartTitleEl = doc.getElementById('adminModalityChartTitle');
+    if (chartTitleEl) chartTitleEl.textContent = chartMeta.title;
+    const chartSubEl = doc.getElementById('adminModalityChartSub');
+    if (chartSubEl) chartSubEl.textContent = chartMeta.sub;
+    const chartTagsEl = doc.getElementById('adminModalityChartTags');
+    if (chartTagsEl) chartTagsEl.textContent = chartMeta.tags;
 
     const modeProfileSummaryEl = doc.getElementById('adminModeOperationalSummary');
     if (modeProfileSummaryEl) {

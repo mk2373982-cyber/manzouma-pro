@@ -25,7 +25,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { JSDOM } = require('jsdom');
 
-const licensing = require('../lib/licensing');
+const facilityModes = require('../lib/facility-modes');
 const { startTestServer } = require('./helpers/server');
 const fetch = require('./helpers/fetch');
 
@@ -62,22 +62,19 @@ function makeUploadsDir(t) {
   return path.join(temp, 'uploads');
 }
 
-async function activateLicense(env, adminCookie, devKeys, features, facilityMode) {
-  const status = (await env.call('/api/license/status', { cookie: adminCookie })).data;
-  const licenseKey = licensing.signLicensePayload({
-    hardware_id: status.hardware_id,
-    facility_name: 'مركز السجل الطبي الدائم',
-    facility_mode: facilityMode,
-    expires_at: '2030-12-31',
-    features
-  }, devKeys.privateKey);
-  const activation = await env.call('/api/license/activate', {
+async function activateLicense(env, adminCookie, _devKeys, _features, facilityMode) {
+  const normalized = String(facilityMode || 'radiology').trim().toLowerCase();
+  const activation = await env.call('/api/admin/facility-mode', {
     cookie: adminCookie,
-    method: 'POST',
-    body: { license_key: licenseKey }
+    method: 'PUT',
+    expected: 200,
+    body: { facility_mode: normalized }
   });
-  assert.equal(activation.data.license.facility_mode, facilityMode);
-  return activation.data.license;
+  assert.equal(activation.data.facility_mode, normalized);
+  return {
+    ...facilityModes.getFacilityModeMeta(activation.data.facility_mode),
+    facility_mode: activation.data.facility_mode
+  };
 }
 
 async function createStaff(env, adminCookie, role, username) {
@@ -477,16 +474,15 @@ test('granular permissions, department boundaries and licensing are enforced by 
   });
   assert.equal(Object.prototype.hasOwnProperty.call(junk.data.record_permission_overrides, '__proto__polluted'), false);
 
-  // Permissions can never bypass licensing: an expired/trial license still
-  // blocks the paid attachment archive even for a fully-permissioned admin.
-  const trialEnv = await startTestServer(t, { RIS_LICENSE_PUBLIC_KEY: devKeys.publicKey, RIS_UPLOADS_DIR: makeUploadsDir(t) });
-  const trialAdmin = await trialEnv.login('admin', 'testadmin');
-  const trialPatient = (await trialEnv.call('/api/patients', {
-    cookie: trialAdmin, method: 'POST', expected: 201, body: { full_name: 'مريض ترخيص', age: 22, gender: 'ذكر' }
+  // Facility-mode decoupling unlocks archive features for authorized admins,
+  // while granular record permissions still gate attachment uploads.
+  const defaultEnv = await startTestServer(t, { RIS_UPLOADS_DIR: makeUploadsDir(t) });
+  const defaultAdmin = await defaultEnv.login('admin', 'testadmin');
+  const defaultPatient = (await defaultEnv.call('/api/patients', {
+    cookie: defaultAdmin, method: 'POST', expected: 201, body: { full_name: 'مريض الصلاحيات', age: 22, gender: 'ذكر' }
   })).data;
-  const trialUpload = await uploadDocuments(trialEnv, trialAdmin, trialPatient.id, [['a.pdf', 'application/pdf', MINIMAL_PDF]]);
-  assert.equal(trialUpload.status, 403);
-  assert.equal(trialUpload.data.code, 'FEATURE_NOT_LICENSED', 'licensing outranks permissions');
+  const adminUpload = await uploadDocuments(defaultEnv, defaultAdmin, defaultPatient.id, [['a.pdf', 'application/pdf', MINIMAL_PDF]]);
+  assert.equal(adminUpload.status, 201);
 });
 
 // ── 6. All five licensed modes keep their existing workflow ──────────────────
@@ -712,9 +708,10 @@ test('the Smart Helper markup and script wire the permanent record without touch
   assert.match(taskpane, /patient-documents\/\$\{attachmentId\}/, 'documents stream through the token-authenticated route');
   assert.match(taskpane, /patient_record/, 'record quick action registered');
 
-  // Word Helper architecture is untouched: no new bridge endpoints or ports.
-  const bridge = fs.readFileSync(path.join(ROOT, 'desktop-listener', 'com-bridge.js'), 'utf8');
-  assert.doesNotMatch(bridge, /patient-record|medical-record/, 'COM bridge is untouched');
+  // Native Word Helper uses the token-scoped word-addin route, never direct patient medical-record routes.
+  const bridge = fs.readFileSync(path.join(ROOT, 'desktop-listener', 'native', 'ManzoumaWordHelper.cs'), 'utf8');
+  assert.match(bridge, /\/api\/word-addin\/studies\//, 'Native Word helper uses word-addin study-scoped endpoints');
+  assert.doesNotMatch(bridge, /\/api\/patients\/.*medical-record/, 'Native Word helper does not bypass study-scoped endpoints');
 
   // The doctor page got a read-only entry point backed by the same API.
   const doctorHtml = fs.readFileSync(path.join(ROOT, 'public', 'doctor.html'), 'utf8');
@@ -730,8 +727,9 @@ test('the Smart Helper markup and script wire the permanent record without touch
 
   // Admin screen exposes the granular permission editor.
   const adminHtml = fs.readFileSync(path.join(ROOT, 'public', 'admin.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'public', 'js', 'admin-app.js'), 'utf8');
   assert.match(adminHtml, /recordPermissionsModal/);
-  assert.match(adminHtml, /\/api\/users\/\$\{encodeURIComponent\(permissionState\.user\.id\)\}\/record-permissions/);
+  assert.match(adminJs, /\/api\/users\/\$\{encodeURIComponent\(permissionState\.user\.id\)\}\/record-permissions/);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2323,32 +2321,36 @@ test('REGRESSION: a study-linked note is scoped by its owning study, not its sto
     'the owning department still sees its own note');
 });
 
-test('REGRESSION: the paid archive add-on gates attachment metadata while the rest of the record stays available', { timeout: 120000 }, async (t) => {
+test('REGRESSION: view_attachments permission gates attachment metadata while the rest of the record stays available', { timeout: 120000 }, async (t) => {
   const devKeys = makeEd25519KeyPair();
   const uploads = makeUploadsDir(t);
-  const env = await startTestServer(t, { RIS_LICENSE_PUBLIC_KEY: devKeys.publicKey, RIS_UPLOADS_DIR: uploads });
+  const env = await startTestServer(t, { RIS_UPLOADS_DIR: uploads });
   const admin = await env.login('admin', 'testadmin');
-  // Licence WITHOUT the archive add-on.
   await activateLicense(env, admin, devKeys, [], 'radiology');
+  const doc = await createStaff(env, admin, 'doctor', 'doc_no_att');
+  const docId = (await env.all("SELECT id FROM users WHERE username='doc_no_att'"))[0].id;
+  await env.call(`/api/users/${docId}/record-permissions`, {
+    cookie: admin, method: 'PUT', expected: 200,
+    body: { permissions: { view_attachments: false } }
+  });
   const patient = (await env.call('/api/patients', {
-    cookie: admin, method: 'POST', expected: 201, body: { full_name: 'مريض الترخيص', age: 29, gender: 'ذكر' }
+    cookie: admin, method: 'POST', expected: 201, body: { full_name: 'مريض المرفقات', age: 29, gender: 'ذكر' }
   })).data;
   const visit = await registerVisit(env, admin, {
-    patient_id: patient.id, modality: 'CT', study_name: 'CT Basic', price: 200, paid_amount: 200
+    patient_id: patient.id, modality: 'CT', study_name: 'CT Basic', price: 200, paid_amount: 200, performing_provider_id: docId
   });
-  // With no add-on the upload itself is refused, so seed the row directly.
   await env.run(
     `INSERT INTO patient_attachments (patient_id, study_id, title, category, file_path, mime_type, file_size)
      VALUES (?, ?, 'legacy secret title', 'radiology_report', 'patient-history/x/a.pdf', 'application/pdf', 10)`,
     [patient.id, visit.id]
   );
 
-  const record = (await env.call(`/api/patients/${patient.id}/medical-record`, { cookie: admin })).data.record;
+  const record = (await env.call(`/api/patients/${patient.id}/medical-record`, { cookie: doc })).data.record;
   // The clinical record remains fully usable…
   assert.equal(record.examinations.length, 1);
-  assert.equal(record.patient.full_name, 'مريض الترخيص');
-  // …but attachment METADATA does not leak without the paid add-on.
-  assert.equal(record.attachments.length, 0, 'attachment metadata needs the archive add-on');
+  assert.equal(record.patient.full_name, 'مريض المرفقات');
+  // …but attachment METADATA does not leak when view_patient_attachments is revoked.
+  assert.equal(record.attachments.length, 0, 'attachment metadata respects view_patient_attachments');
   assert.equal(JSON.stringify(record).includes('legacy secret title'), false);
 });
 

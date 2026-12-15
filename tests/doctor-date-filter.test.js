@@ -2,24 +2,16 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
-const licensing = require('../lib/licensing');
+const facilityModes = require('../lib/facility-modes');
 const { startTestServer } = require('./helpers/server');
 const { runPageScripts } = require('./helpers/page');
 const fetch = require('./helpers/fetch');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-
-function makeEd25519KeyPair() {
-  return crypto.generateKeyPairSync('ed25519', {
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
-  });
-}
 
 test('RISDoctorWorkflow date filter controller & query builder handle presets, custom dates, status, and provider filters', () => {
   const dom = new JSDOM(
@@ -104,9 +96,7 @@ test('RISDoctorWorkflow date filter controller & query builder handle presets, c
 });
 
 test('Doctor worklist date filter (Today / Yesterday / Last 7 Days / Custom Date / All) integrates with status filter & Polyclinic provider privacy', { timeout: 60000 }, async (t) => {
-  const devKeys = makeEd25519KeyPair();
   const env = await startTestServer(t, {
-    RIS_LICENSE_PUBLIC_KEY: devKeys.publicKey,
     RIS_SOFFICE_PATH: '/nonexistent/soffice'
   });
 
@@ -135,12 +125,13 @@ test('Doctor worklist date filter (Today / Yesterday / Last 7 Days / Custom Date
   const reception = await env.login('rec_df', 'recpassword1');
   const drOneCookie = await env.login('dr_one', 'docpassword1');
 
-  const hwid = (await env.call('/api/license/status', { cookie: admin })).data.hardware_id;
-  const polyKey = licensing.signLicensePayload(
-    { hardware_id: hwid, facility_name: 'مجمع النور الطبي', facility_mode: 'polyclinic', expires_at: '2030-12-31' },
-    devKeys.privateKey
-  );
-  await env.call('/api/license/activate', { cookie: admin, method: 'POST', body: { license_key: polyKey } });
+  assert.ok(facilityModes.ALLOWED_FACILITY_MODES.includes('polyclinic'));
+  await env.call('/api/admin/facility-mode', {
+    cookie: admin,
+    method: 'PUT',
+    expected: 200,
+    body: { facility_mode: 'polyclinic' }
+  });
 
   async function registerCase(fullName, providerId, modality = 'CT', studyName = 'CT Chest') {
     return (await env.call('/api/studies', {

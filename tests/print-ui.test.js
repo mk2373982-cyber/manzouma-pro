@@ -34,7 +34,7 @@ function printWindow(page, { fetchImpl } = {}) {
   // jsdom never decodes images: treat "ok" URLs as loaded, everything else as broken.
   Object.defineProperty(w.HTMLImageElement.prototype, 'naturalWidth', { configurable: true, get() { return /\/ok-\d/.test(this.src) ? 100 : 0; } });
   Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { configurable: true, get() { return true; } });
-  runPageScripts(w, read(page), { only: script => Boolean(script.src) });
+  runPageScripts(w, read(page), { only: script => Boolean(script.src) && !/^js\/.+-app\.js$/.test(script.src) });
   return { w, dom, added };
 }
 

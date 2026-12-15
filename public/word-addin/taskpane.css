@@ -200,9 +200,18 @@ body {
 
 .control-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
   margin-top: 9px;
+}
+
+.control-grid .btn {
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .btn {

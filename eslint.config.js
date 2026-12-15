@@ -1,7 +1,7 @@
 const globals = require('globals');
 
 module.exports = [
-  { ignores: ['**/node_modules/**', 'dist/**', 'desktop-listener/dist/**', 'public/vendor/**', 'public/uploads/**'] },
+  { ignores: ['**/node_modules/**', 'dist/**', 'desktop-listener/dist/**', 'public/vendor/**', 'public/uploads/**', '_archive_legacy/**'] },
   {
     files: ['**/*.js'],
     languageOptions: { ecmaVersion: 'latest' },
@@ -24,8 +24,8 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: { ...globals.browser } }
   },
   {
-    // common.js installs this public API before the inline page scripts run.
-    files: ['public/__inline__/**/*.js'],
+    // common.js installs this public API before the page scripts run.
+    files: ['public/__inline__/**/*.js', 'public/js/**/*.js'],
     languageOptions: { globals: { RIS: 'readonly' } }
   }
 ];

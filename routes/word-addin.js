@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
-const licensing = require('../lib/licensing');
+const licensing = require('../lib/facility-modes');
 
 // Every licensed facility modality (radiology + lab + clinic + physio + polyclinic).
 const ALLOWED_MODALITIES = ['X-Ray', 'CT', 'MRI', 'US', 'LAB', 'CLINIC', 'PHYSIO'];

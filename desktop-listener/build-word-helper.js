@@ -29,8 +29,6 @@ function validateSourceArtifacts() {
 
   const requiredFiles = [
     NATIVE_CS_SRC,
-    path.join(ROOT_DIR, 'listener.js'),
-    path.join(ROOT_DIR, 'com-bridge.js'),
     SILENT_VBS_SRC,
     INNO_SCRIPT
   ];
@@ -38,10 +36,6 @@ function validateSourceArtifacts() {
     if (!fs.existsSync(file)) {
       throw new Error(`Missing required build file: ${file}`);
     }
-  }
-
-  if (!pkgJson.pkg || !Array.isArray(pkgJson.pkg.scripts) || !pkgJson.pkg.scripts.includes('com-bridge.js')) {
-    throw new Error('desktop-listener/package.json must declare com-bridge.js in pkg.scripts.');
   }
 
   fs.mkdirSync(DIST_DIR, { recursive: true });

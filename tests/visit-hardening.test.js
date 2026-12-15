@@ -252,7 +252,7 @@ function receiptWindow() {
     create: async () => ({ embedJpg: async () => ({}), addPage: () => ({}), save: async () => new Uint8Array([37, 80, 68, 70]) }),
     load: async () => ({ getPageIndices: () => [0] })
   } };
-  runPageScripts(w, read('public', 'index.html'), { only: (script) => Boolean(script.src) });
+  runPageScripts(w, read('public', 'index.html'), { only: (script) => Boolean(script.src) && !/^js\/.+-app\.js$/.test(script.src) });
   return { w, dom };
 }
 const receiptCfg = { receipt_paper_size: 'a4_split', report_paper_size: 'A4', print_mode: 'digital_letterhead', center_name_ar: 'مركز الاختبار', center_name_en: 'Test Center' };
@@ -326,7 +326,7 @@ test('receipt printing records only after explicit confirmation; cancelled attem
   w.html2canvas = async () => ({ toBlob: (cb) => cb({ arrayBuffer: async () => new Uint8Array([0xff, 0xd8]).buffer }) });
   w.PDFLib = { PDFDocument: { create: async () => ({ embedJpg: async () => ({}), addPage: () => ({}), save: async () => new Uint8Array([37, 80, 68, 70]) }), load: async () => ({ getPageIndices: () => [0] }) } };
   w.print = () => {}; // window.print() only closes the dialog — never a success signal
-  runPageScripts(w, read('public', 'index.html'), { only: (script) => Boolean(script.src) });
+  runPageScripts(w, read('public', 'index.html'), { only: (script) => Boolean(script.src) && !/^js\/.+-app\.js$/.test(script.src) });
   const posts = () => calls.filter((c) => c.method === 'POST' && c.url.includes('/receipt-printed'));
   const waitFor = async (predicate, label) => {
     for (let i = 0; i < 160; i += 1) {
@@ -406,7 +406,7 @@ test('receipt printing records only after explicit confirmation; cancelled attem
 });
 
 test('reception refuses to print an incomplete Job Order when visit details fail to load', () => {
-  const src = read('public', 'index.html');
+  const src = read('public', 'js', 'index-app.js');
   const start = src.indexOf("action === 'receipt'");
   const preview = src.indexOf('RIS.previewThermalReceipt(receiptStudy', start);
   assert.ok(start > 0 && preview > start, 'receipt action wires the visit-details load');
@@ -626,8 +626,9 @@ test('recording scope matches the issued document, stale printed versions are fl
   // (middleware check + in-transaction re-check), closing the race where a
   // recording commits after the middleware passed an edit/delete.
   const serverSrc = read('server.js');
+  const studiesRouteSrc = read('routes/studies.js');
   assert.match(serverSrc, /async function assertReceiptLockUnlockedInTx/);
-  assert.ok((serverSrc.match(/await assertReceiptLockUnlockedInTx\(/g) || []).length >= 2, 'lock re-checked inside delete and edit-details transactions');
+  assert.ok((studiesRouteSrc.match(/await assertReceiptLockUnlockedInTx\(/g) || []).length >= 2, 'lock re-checked inside delete and edit-details transactions');
 });
 
 // ── 7. Doctor view: cancelled selected item + focus/status refresh ──────────
