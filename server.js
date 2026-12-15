@@ -20,7 +20,7 @@ const { sanitizeHtml, escapeHtmlServer, cleanText } = require('./lib/sanitize');
 const { parseNonNegativeNumber, parsePositiveId, isValidDateString, getTodayDateString, getMonthPrefixString } = require('./lib/validation');
 const registerWorklistRoutes = require('./routes/worklist');
 const { createWordAddinRouter } = require('./routes/word-addin');
-const { studyInstanceUidFor, isValidDicomUid } = require('./lib/worklist-format');
+const { studyInstanceUidFor, isValidDicomUid, mapDicomModalityToApp } = require('./lib/worklist-format');
 const { createOrthancPacsService } = require('./lib/orthanc-pacs');
 const { createPacsFolderWatcher } = require('./lib/pacs-folder-watcher');
 const whatsappCloud = require('./lib/whatsapp-cloud');
@@ -5226,6 +5226,7 @@ registerReportRoutes(app, {
   denyRecordPermissionInline,
   sanitizeTemplate,
   sanitizeStructuredTemplateJson,
+  pacsService,
   ALLOWED_MODALITIES
 });
 
@@ -5322,6 +5323,9 @@ app.post('/api/pacs/webhook', async (req, res) => {
     let studyInstanceUid = cleanText(body.StudyInstanceUID || body.study_instance_uid || mainTags.StudyInstanceUID || '', 64);
     let accessionNumber = cleanText(body.AccessionNumber || body.accession_number || mainTags.AccessionNumber || '', 80);
     let patientCode = cleanText(body.PatientID || body.patient_id || patTags.PatientID || '', 80);
+    let patientNameTag = cleanText(body.PatientName || body.patient_name || patTags.PatientName || '', 160);
+    let modalityTag = cleanText(body.Modality || body.modality || mainTags.Modality || mainTags.ModalitiesInStudy || '', 30);
+    let studyDescription = cleanText(body.StudyDescription || body.study_description || mainTags.StudyDescription || '', 200);
     const explicitStudyId = body.study_id || body.StudyId ? parsePositiveId(body.study_id || body.StudyId) : null;
 
     if (orthancStudyId && (!studyInstanceUid || !accessionNumber)) {
@@ -5331,6 +5335,9 @@ app.post('/api/pacs/webhook', async (req, res) => {
         if (!studyInstanceUid && fetched.studyInstanceUid) studyInstanceUid = cleanText(fetched.studyInstanceUid, 64);
         if (!accessionNumber && fetched.accessionNumber) accessionNumber = cleanText(fetched.accessionNumber, 80);
         if (!patientCode && fetched.patientId) patientCode = cleanText(fetched.patientId, 80);
+        if (!patientNameTag && fetched.patientName) patientNameTag = cleanText(fetched.patientName, 160);
+        if (!modalityTag && fetched.modality) modalityTag = cleanText(fetched.modality, 30);
+        if (!studyDescription && fetched.studyDescription) studyDescription = cleanText(fetched.studyDescription, 200);
       }
     }
 
@@ -5338,31 +5345,71 @@ app.post('/api/pacs/webhook', async (req, res) => {
       return res.status(400).json({ error: 'قيمة StudyInstanceUID غير صالحة وفق معيار DICOM.' });
     }
 
-    if (!studyInstanceUid && !accessionNumber && !explicitStudyId) {
-      return res.status(400).json({ error: 'يجب إرسال StudyInstanceUID أو AccessionNumber لربط الفحص.' });
+    if (!studyInstanceUid && !accessionNumber && !explicitStudyId && !patientCode) {
+      return res.status(400).json({ error: 'يجب إرسال StudyInstanceUID أو AccessionNumber أو PatientID لربط الفحص.' });
     }
 
-    const updated = await db.withTransaction(async (tx) => {
+    const mappedModality = mapDicomModalityToApp(modalityTag);
+
+    const matchResult = await db.withTransaction(async (tx) => {
       let target = null;
+      let matchStrategy = '';
       if (explicitStudyId) {
         target = await tx.get(`SELECT * FROM studies WHERE id = ?`, [explicitStudyId]);
+        if (target) matchStrategy = 'explicit_id';
       }
       if (!target && accessionNumber) {
         target = await tx.get(`SELECT * FROM studies WHERE accession_number = ?`, [accessionNumber]);
+        if (target) matchStrategy = 'accession_number';
       }
       if (!target && studyInstanceUid) {
         target = await tx.get(`SELECT * FROM studies WHERE study_instance_uid = ?`, [studyInstanceUid]);
+        if (target) matchStrategy = 'study_instance_uid';
       }
-      if (!target && patientCode) {
+      // Tier 2 fallback: technician typed patient manually on modality -> match same-day open study by PatientID + Modality
+      if (!target && patientCode && mappedModality) {
         target = await tx.get(
           `SELECT s.* FROM studies s
            INNER JOIN patients p ON p.id = s.patient_id
-           WHERE p.patient_code = ? AND s.status NOT IN ('cancelled', 'completed')
+           WHERE UPPER(p.patient_code) = UPPER(?)
+             AND s.modality = ?
+             AND s.status NOT IN ('cancelled', 'completed', 'rescheduled')
+             AND date(s.created_at, 'localtime') = date('now', 'localtime')
+           ORDER BY s.id DESC LIMIT 1`,
+          [patientCode, mappedModality]
+        );
+        if (target) matchStrategy = 'patient_id_and_modality_today';
+      }
+      if (!target && patientCode && !mappedModality) {
+        target = await tx.get(
+          `SELECT s.* FROM studies s
+           INNER JOIN patients p ON p.id = s.patient_id
+           WHERE UPPER(p.patient_code) = UPPER(?)
+             AND s.status NOT IN ('cancelled', 'completed', 'rescheduled')
+             AND date(s.created_at, 'localtime') = date('now', 'localtime')
            ORDER BY s.id DESC LIMIT 1`,
           [patientCode]
         );
+        if (target) matchStrategy = 'patient_id_today';
       }
-      if (!target) return null;
+
+      if (!target) {
+        // Tier 3: store in unmatched_pacs_studies queue for manual linking
+        const existingUnmatched = studyInstanceUid
+          ? await tx.get(`SELECT id FROM unmatched_pacs_studies WHERE study_instance_uid = ? AND linked_study_id IS NULL LIMIT 1`, [studyInstanceUid])
+          : null;
+        let unmatchedId = existingUnmatched ? existingUnmatched.id : null;
+        if (!unmatchedId) {
+          const ins = await tx.run(
+            `INSERT INTO unmatched_pacs_studies
+              (orthanc_study_id, study_instance_uid, accession_number, patient_id_tag, patient_name_tag, modality_tag, study_description)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [orthancStudyId, studyInstanceUid, accessionNumber, patientCode, patientNameTag, modalityTag, studyDescription]
+          );
+          unmatchedId = ins.lastID;
+        }
+        return { matched: false, unmatched_id: unmatchedId };
+      }
 
       const finalUid = studyInstanceUid || target.study_instance_uid || studyInstanceUidFor(target);
       const nextStatus = ['waiting', 'in_review'].includes(target.status) ? 'ready_for_review' : target.status;
@@ -5385,6 +5432,7 @@ app.post('/api/pacs/webhook', async (req, res) => {
         new_values: JSON.stringify({
           status: nextStatus,
           pacs_status: 'Images Ready',
+          match_strategy: matchStrategy,
           study_instance_uid: finalUid,
           ...(orthancStudyId ? { orthanc_study_id: orthancStudyId } : {})
         }),
@@ -5392,7 +5440,7 @@ app.post('/api/pacs/webhook', async (req, res) => {
         changed_by: user ? user.id : null
       }, tx);
 
-      return tx.get(
+      const fullRow = await tx.get(
         `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor,
                 doc.full_name AS assigned_doctor_name, doc.username AS assigned_doctor_username
          FROM studies s
@@ -5401,12 +5449,26 @@ app.post('/api/pacs/webhook', async (req, res) => {
          WHERE s.id = ?`,
         [target.id]
       );
+      return { matched: true, match_strategy: matchStrategy, study: fullRow };
     });
 
-    if (!updated) {
-      return res.status(404).json({ error: 'لم يُعثر على فحص مطابق في السجل الطبي لربط صور PACS.' });
+    if (!matchResult.matched) {
+      broadcastEvent('pacs:unmatched_study', {
+        unmatched_id: matchResult.unmatched_id,
+        study_instance_uid: studyInstanceUid,
+        accession_number: accessionNumber,
+        patient_id_tag: patientCode,
+        patient_name_tag: patientNameTag,
+        modality_tag: modalityTag
+      });
+      return res.status(202).json({
+        matched: false,
+        unmatched_id: matchResult.unmatched_id,
+        message: 'لم يُعثر على فحص مطابق تلقائياً؛ تم حفظ الدراسة في قائمة دراسات PACS غير المربوطة للربط اليدوي.'
+      });
     }
 
+    const updated = matchResult.study;
     const enriched = attachStudyFolderMeta(updated);
     broadcastEvent('pacs:images_ready', {
       study_id: enriched.id,
@@ -5438,6 +5500,8 @@ app.post('/api/pacs/webhook', async (req, res) => {
 
     res.json({
       ok: true,
+      matched: true,
+      match_strategy: matchResult.match_strategy,
       study_id: enriched.id,
       accession_number: enriched.accession_number,
       status: enriched.status,
@@ -5449,6 +5513,114 @@ app.post('/api/pacs/webhook', async (req, res) => {
   } catch (err) {
     console.error('POST /api/pacs/webhook error:', err);
     res.status(500).json({ error: 'تعذر معالجة إشعار PACS.' });
+  }
+});
+
+// List unmatched PACS studies received from Orthanc for manual linking
+app.get('/api/pacs/unmatched', requireRoles('reception', 'admin', 'doctor'), async (_req, res) => {
+  try {
+    const rows = await db.all(
+      `SELECT id, orthanc_study_id, study_instance_uid, accession_number,
+              patient_id_tag, patient_name_tag, modality_tag, study_description, received_at
+       FROM unmatched_pacs_studies
+       WHERE linked_study_id IS NULL
+       ORDER BY id DESC
+       LIMIT 50`
+    );
+    res.json({ unmatched: rows });
+  } catch (err) {
+    console.error('GET /api/pacs/unmatched error:', err);
+    res.status(500).json({ error: 'تعذر تحميل دراسات PACS غير المربوطة.' });
+  }
+});
+
+// Manually link an unmatched PACS study (or explicit StudyInstanceUID) to a RIS study
+app.post('/api/studies/:id/link-pacs', requireRoles('reception', 'admin', 'doctor'), async (req, res) => {
+  try {
+    const studyId = parsePositiveId(req.params.id);
+    if (!studyId) return res.status(400).json({ error: 'معرّف الفحص غير صالح.' });
+
+    const unmatchedId = req.body.unmatched_id ? parsePositiveId(req.body.unmatched_id) : null;
+    let studyInstanceUid = cleanText(req.body.study_instance_uid || '', 64);
+    let orthancStudyId = cleanText(req.body.orthanc_study_id || '', 80);
+
+    const linked = await db.withTransaction(async (tx) => {
+      const target = await tx.get(`SELECT * FROM studies WHERE id = ?`, [studyId]);
+      if (!target) throw financeError(404, 'الفحص غير موجود.');
+
+      if (unmatchedId) {
+        const uRow = await tx.get(`SELECT * FROM unmatched_pacs_studies WHERE id = ? AND linked_study_id IS NULL`, [unmatchedId]);
+        if (!uRow) throw financeError(404, 'دراسة PACS غير المربوطة غير موجودة أو تم ربطها مسبقاً.');
+        if (!studyInstanceUid && uRow.study_instance_uid) studyInstanceUid = uRow.study_instance_uid;
+        if (!orthancStudyId && uRow.orthanc_study_id) orthancStudyId = uRow.orthanc_study_id;
+      }
+
+      if (studyInstanceUid && !isValidDicomUid(studyInstanceUid)) {
+        throw financeError(400, 'قيمة StudyInstanceUID غير صالحة وفق معيار DICOM.');
+      }
+      if (!studyInstanceUid && !orthancStudyId) {
+        throw financeError(400, 'يرجى تحديد دراسة PACS غير مربوطة أو إدخال StudyInstanceUID.');
+      }
+
+      const finalUid = studyInstanceUid || target.study_instance_uid || studyInstanceUidFor(target);
+      const nextStatus = ['waiting', 'in_review'].includes(target.status) ? 'ready_for_review' : target.status;
+
+      await tx.run(
+        `UPDATE studies
+         SET study_instance_uid = ?,
+             orthanc_study_id = COALESCE(NULLIF(?, ''), orthanc_study_id),
+             pacs_status = 'Images Ready',
+             pacs_images_ready_at = CURRENT_TIMESTAMP,
+             status = ?
+         WHERE id = ?`,
+        [finalUid, orthancStudyId, nextStatus, studyId]
+      );
+
+      if (unmatchedId) {
+        await tx.run(
+          `UPDATE unmatched_pacs_studies SET linked_study_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [studyId, unmatchedId]
+        );
+      }
+
+      await db.createAuditLog({
+        study_id: studyId,
+        action_type: 'edit',
+        old_values: JSON.stringify({ status: target.status, pacs_status: target.pacs_status || 'none' }),
+        new_values: JSON.stringify({ status: nextStatus, pacs_status: 'Images Ready', study_instance_uid: finalUid, unmatched_id: unmatchedId }),
+        reason: 'pacs_manual_link',
+        changed_by: req.user.id
+      }, tx);
+
+      return tx.get(
+        `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor,
+                doc.full_name AS assigned_doctor_name, doc.username AS assigned_doctor_username
+         FROM studies s
+         INNER JOIN patients p ON p.id = s.patient_id
+         LEFT JOIN users doc ON doc.id = s.assigned_doctor_id
+         WHERE s.id = ?`,
+        [studyId]
+      );
+    });
+
+    const enriched = attachStudyFolderMeta(linked);
+    broadcastEvent('pacs:images_ready', {
+      study_id: enriched.id,
+      accession_number: enriched.accession_number,
+      full_name: enriched.full_name,
+      modality: enriched.modality,
+      study_name: enriched.study_name,
+      study_instance_uid: enriched.study_instance_uid,
+      pacs_status: 'Images Ready',
+      pacs_viewer_url: enriched.pacs_viewer_url
+    });
+    res.json({
+      ok: true,
+      study: enriched,
+      message: 'تم ربط صور PACS بالحالة بنجاح.'
+    });
+  } catch (err) {
+    financeFail(res, err, 'تعذر ربط دراسة PACS بالحالة.');
   }
 });
 

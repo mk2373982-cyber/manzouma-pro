@@ -288,3 +288,185 @@ test('Phase 3: fallback /tools/create-dicom writes binary .wl file and Stone Web
   assert.equal(st.pacs_viewer_type, 'stone');
   assert.match(st.pacs_viewer_url, /\/stone-webviewer\/index\.html\?study=2\.25\./);
 });
+
+test('Phase 3 Interoperability: Arabic-to-Latin DICOM PN transliteration & Part 10 binary .wl encoder with automatic cleanup', async (t) => {
+  const {
+    formatDicomPatientName,
+    buildDicomWorklistBinary,
+    studyInstanceUidFor
+  } = require('../lib/worklist-format');
+
+  // 1. Arabic-to-Latin DICOM PN transliteration
+  assert.equal(formatDicomPatientName('محمد أحمد علي'), 'ALI^MOHAMED AHMED');
+  assert.equal(formatDicomPatientName('DOE^JOHN'), 'DOE^JOHN');
+  assert.equal(formatDicomPatientName('John Smith'), 'SMITH^JOHN');
+
+  // 2. Binary DICOM Part 10 (.wl) verification
+  const mockStudy = {
+    id: 42,
+    accession_number: 'ACC-20261215-042',
+    patient_code: '1042',
+    full_name: 'محمد أحمد علي',
+    age: 35,
+    gender: 'ذكر',
+    modality: 'CT',
+    study_name: 'CT Brain without Contrast',
+    referring_doctor: 'خالد حسن',
+    status: 'waiting',
+    created_at: '2026-12-15 10:30:00'
+  };
+  const wlBuf = buildDicomWorklistBinary(mockStudy, { center_name_en: 'Al Amal Center' });
+  assert.ok(Buffer.isBuffer(wlBuf) && wlBuf.length > 200);
+  // 128 zero bytes preamble + 'DICM' magic
+  assert.ok(wlBuf.subarray(0, 128).every((b) => b === 0), 'Preamble must be 128 zero bytes');
+  assert.equal(wlBuf.subarray(128, 132).toString('ascii'), 'DICM', 'Must start with DICM magic at offset 128');
+  const asciiView = wlBuf.toString('latin1');
+  assert.ok(asciiView.includes('1.2.840.10008.1.2.1'), 'Explicit VR Little Endian Transfer Syntax UID');
+  assert.ok(asciiView.includes('ISO_IR 100'), 'Specific Character Set ISO_IR 100');
+  assert.ok(asciiView.includes('ALI^MOHAMED AHMED'), 'Transliterated PatientName in DICOM PN format');
+  assert.ok(asciiView.includes('ACC-20261215-042'), 'AccessionNumber tag present');
+  assert.ok(asciiView.includes(studyInstanceUidFor(mockStudy)), 'StudyInstanceUID tag present');
+  assert.ok(asciiView.includes('CT_AET'), 'Scheduled Station AE Title present inside (0040,0100)');
+
+  // 3. End-to-end MWL directory .wl creation on booking & automatic cleanup on cancel
+  const mwlDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ris-wl-bin-'));
+  t.after(() => fs.rmSync(mwlDir, { recursive: true, force: true }));
+  const env = await startTestServer(t, {
+    ORTHANC_URL: '',
+    ORTHANC_MWL_DIR: mwlDir,
+    RIS_SOFFICE_PATH: '/nonexistent/soffice'
+  });
+  const admin = await env.login('admin', 'testadmin');
+  const created = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: {
+      full_name: 'محمد أحمد علي',
+      age: 35,
+      gender: 'ذكر',
+      modality: 'X-Ray',
+      study_name: 'Chest X-Ray',
+      price: 150,
+      paid_amount: 150
+    }
+  })).data;
+
+  const expectedWl = path.join(mwlDir, `${created.accession_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.wl`);
+  assert.equal(fs.existsSync(expectedWl), true, 'Binary .wl file must be written in MWL directory');
+  const diskBytes = fs.readFileSync(expectedWl);
+  assert.equal(diskBytes.subarray(128, 132).toString('ascii'), 'DICM');
+
+  // Cancel study -> .wl file must be automatically deleted
+  await env.call(`/api/studies/${created.id}/cancel`, {
+    cookie: admin,
+    method: 'POST',
+    expected: 200,
+    body: { reason: 'تأجيل الفحص', refund_amount: 150 }
+  });
+  assert.equal(fs.existsSync(expectedWl), false, '.wl file must be cleaned up when study is cancelled');
+});
+
+test('Phase 3 Interoperability: smart webhook PatientID+Modality matching, unmatched PACS queue, manual link-pacs & setup-bundle', async (t) => {
+  const env = await startTestServer(t, {
+    ORTHANC_WEBHOOK_SECRET: 'super-pacs-secret-99',
+    RIS_SOFFICE_PATH: '/nonexistent/soffice'
+  });
+  const admin = await env.login('admin', 'testadmin');
+
+  // 1. Create an X-Ray study (mapped to DICOM CR)
+  const xrayStudy = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: {
+      full_name: 'فاطمة محمود',
+      age: 32,
+      gender: 'أنثى',
+      modality: 'X-Ray',
+      study_name: 'Chest PA',
+      price: 180,
+      paid_amount: 180
+    }
+  })).data;
+
+  // Webhook arrives WITHOUT AccessionNumber or matching UID (technician typed PatientID manually on CR device)
+  const fallbackMatch = (await env.call('/api/pacs/webhook', {
+    method: 'POST',
+    expected: 200,
+    headers: { 'X-Pacs-Secret': 'super-pacs-secret-99' },
+    body: {
+      OrthancStudyId: 'orthanc-manual-1',
+      StudyInstanceUID: '1.2.826.0.1.3680043.8.498.5555551',
+      PatientID: xrayStudy.patient_code,
+      Modality: 'CR'
+    }
+  })).data;
+  assert.equal(fallbackMatch.matched, true);
+  assert.equal(fallbackMatch.study_id, xrayStudy.id);
+  assert.equal(fallbackMatch.match_strategy, 'patient_id_and_modality_today');
+
+  // 2. Unmatched study webhook -> stored in unmatched_pacs_studies (202) -> manually linked via link-pacs
+  const secondStudy = (await env.call('/api/studies', {
+    cookie: admin,
+    method: 'POST',
+    expected: 201,
+    body: {
+      full_name: 'طارق سالم',
+      age: 48,
+      gender: 'ذكر',
+      modality: 'MRI',
+      study_name: 'MRI Knee',
+      price: 900,
+      paid_amount: 900
+    }
+  })).data;
+
+  const unmatchedRes = (await env.call('/api/pacs/webhook', {
+    method: 'POST',
+    expected: 202,
+    headers: { 'X-Pacs-Secret': 'super-pacs-secret-99' },
+    body: {
+      OrthancStudyId: 'orthanc-orphan-9',
+      StudyInstanceUID: '1.2.826.0.1.3680043.8.498.9999999',
+      PatientID: 'UNKNOWN-999',
+      PatientName: 'SALEM^TAREK',
+      Modality: 'MR',
+      StudyDescription: 'MRI Right Knee'
+    }
+  })).data;
+  assert.equal(unmatchedRes.matched, false);
+  assert.ok(unmatchedRes.unmatched_id > 0);
+
+  const listUnmatched = (await env.call('/api/pacs/unmatched', { cookie: admin })).data;
+  assert.equal(listUnmatched.unmatched.length, 1);
+  assert.equal(listUnmatched.unmatched[0].id, unmatchedRes.unmatched_id);
+
+  const manualLink = (await env.call(`/api/studies/${secondStudy.id}/link-pacs`, {
+    cookie: admin,
+    method: 'POST',
+    expected: 200,
+    body: { unmatched_id: unmatchedRes.unmatched_id }
+  })).data;
+  assert.equal(manualLink.ok, true);
+  assert.equal(manualLink.study.pacs_status, 'Images Ready');
+  assert.equal(manualLink.study.study_instance_uid, '1.2.826.0.1.3680043.8.498.9999999');
+
+  const listAfterLink = (await env.call('/api/pacs/unmatched', { cookie: admin })).data;
+  assert.equal(listAfterLink.unmatched.length, 0);
+
+  // 3. GET /api/admin/pacs/setup-bundle (JSON preview + binary ZIP)
+  const bundleJson = (await env.call('/api/admin/pacs/setup-bundle?format=json', { cookie: admin })).data;
+  assert.equal(bundleJson.ok, true);
+  assert.ok(bundleJson.files['orthanc-webhook.lua'].includes('function OnStableStudy'));
+  assert.ok(bundleJson.files['orthanc-webhook.lua'].includes('/api/pacs/webhook'));
+  const snippet = JSON.parse(bundleJson.files['orthanc-worklist-snippet.json']);
+  assert.equal(snippet.Worklists.Enable, true);
+
+  const zipResp = await fetch(`${env.base}/api/admin/pacs/setup-bundle`, {
+    headers: { cookie: admin }
+  });
+  assert.equal(zipResp.status, 200);
+  const zipBuf = Buffer.from(await zipResp.arrayBuffer());
+  assert.equal(zipBuf.subarray(0, 2).toString('ascii'), 'PK', 'ZIP download must start with PK header');
+});

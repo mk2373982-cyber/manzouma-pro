@@ -1143,6 +1143,9 @@ module.exports = function registerStudyRoutes(app, deps) {
          LEFT JOIN contracted_entities ce ON ce.id = s.contracted_entity_id
          WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
+      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
+        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
+      }
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       res.json({ message: 'تم تعديل بيانات الفحص بنجاح.', study: enriched });
     } catch (err) {
@@ -1190,6 +1193,9 @@ module.exports = function registerStudyRoutes(app, deps) {
          FROM studies s INNER JOIN patients p ON p.id = s.patient_id
          LEFT JOIN users doc ON doc.id = s.assigned_doctor_id WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
+      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
+        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
+      }
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       if (refund_amount > 0) broadcastEvent('finance:updated', { kind: 'refund', study_id: id });
       res.json({ message: 'تم إلغاء الفحص بنجاح.', study: enriched });
@@ -1234,6 +1240,9 @@ module.exports = function registerStudyRoutes(app, deps) {
          FROM studies s INNER JOIN patients p ON p.id = s.patient_id
          LEFT JOIN users doc ON doc.id = s.assigned_doctor_id WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
+      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
+        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
+      }
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       res.json({ message: 'تم تأجيل الفحص بنجاح.', study: enriched });
     } catch (err) {

@@ -777,6 +777,23 @@ async function createExtensionTablesIfNeeded() {
     }
   } catch (_) {}
   await run('CREATE INDEX IF NOT EXISTS idx_studies_worklist_sync ON studies(worklist_sync_status)');
+  await run(`
+    CREATE TABLE IF NOT EXISTS unmatched_pacs_studies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      orthanc_study_id TEXT DEFAULT '',
+      study_instance_uid TEXT DEFAULT '',
+      accession_number TEXT DEFAULT '',
+      patient_id_tag TEXT DEFAULT '',
+      patient_name_tag TEXT DEFAULT '',
+      modality_tag TEXT DEFAULT '',
+      study_description TEXT DEFAULT '',
+      received_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      linked_study_id INTEGER DEFAULT NULL,
+      linked_at DATETIME DEFAULT NULL,
+      FOREIGN KEY (linked_study_id) REFERENCES studies(id) ON DELETE SET NULL
+    )
+  `);
+  await run('CREATE INDEX IF NOT EXISTS idx_unmatched_pacs_linked ON unmatched_pacs_studies(linked_study_id, received_at)');
   await run('UPDATE studies SET performing_provider_id = assigned_doctor_id WHERE performing_provider_id IS NULL AND assigned_doctor_id IS NOT NULL');
   await run('UPDATE studies SET total_amount = price WHERE ROUND(total_amount, 2) = 0 AND ROUND(price, 2) > 0');
   await run("UPDATE studies SET report_stage = 'final' WHERE status = 'completed' AND report_stage = 'none'");

@@ -48,6 +48,7 @@ module.exports = function registerReportRoutes(app, deps) {
     denyRecordPermissionInline,
     sanitizeTemplate,
     sanitizeStructuredTemplateJson,
+    pacsService,
     ALLOWED_MODALITIES
   } = deps;
 
@@ -191,6 +192,9 @@ module.exports = function registerReportRoutes(app, deps) {
       }
 
       if (targetStatus === 'completed') {
+        if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
+          void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
+        }
         broadcastEvent('study:report_completed', {
           study_id: enriched.id,
           accession_number: enriched.accession_number,

@@ -1,5 +1,7 @@
 'use strict';
 
+const { zipSync, strToU8 } = require('fflate');
+
 module.exports = function registerAdminRoutes(app, {
   db,
   requireRoles,
@@ -376,6 +378,97 @@ module.exports = function registerAdminRoutes(app, {
       res.json({ ok: true, ...health });
     } catch (err) {
       res.status(500).json({ ok: false, reachable: false, error: err.message || 'تعذر الاتصال بخادم Orthanc.' });
+    }
+  });
+
+  app.get('/api/admin/pacs/setup-bundle', requireRoles('admin'), async (req, res) => {
+    try {
+      const cfg = pacsService.getConfig();
+      const hostHeader = String(req.get('host') || '127.0.0.1:3000');
+      const proto = req.protocol === 'https' ? 'https' : 'http';
+      const webhookUrl = `${proto}://${hostHeader}/api/pacs/webhook`;
+      const secretVal = cfg.webhookSecret || 'CHANGE_ME_PACS_SECRET';
+      const mwlDir = cfg.mwlDir || 'C:\\Manzouma\\worklists';
+
+      const luaScript = [
+        '-- MedCore / Manzouma RIS <-> Orthanc PACS Auto-Notification Script',
+        '-- Place this file next to orthanc.json and add it to "LuaScripts": ["orthanc-webhook.lua"]',
+        `local WEBHOOK_URL = "${webhookUrl.replace(/"/g, '\\"')}"`,
+        `local WEBHOOK_SECRET = "${secretVal.replace(/"/g, '\\"')}"`,
+        '',
+        'function OnStableStudy(studyId, tags, metadata)',
+        '  local study = ParseJson(RestApiGet("/studies/" .. studyId))',
+        '  local main = study["MainDicomTags"] or {}',
+        '  local pat = study["PatientMainDicomTags"] or {}',
+        '  local payload = DumpJson({',
+        '    OrthancStudyId = studyId,',
+        '    StudyInstanceUID = main["StudyInstanceUID"] or "",',
+        '    AccessionNumber = main["AccessionNumber"] or "",',
+        '    PatientID = pat["PatientID"] or "",',
+        '    PatientName = pat["PatientName"] or "",',
+        '    Modality = main["ModalitiesInStudy"] or main["Modality"] or "",',
+        '    StudyDescription = main["StudyDescription"] or ""',
+        '  })',
+        '  local headers = {',
+        '    ["Content-Type"] = "application/json",',
+        '    ["X-Pacs-Secret"] = WEBHOOK_SECRET',
+        '  }',
+        '  local resp = HttpPost(WEBHOOK_URL, payload, headers)',
+        '  print("Manzouma webhook response for study " .. studyId .. ": " .. tostring(resp))',
+        'end',
+        ''
+      ].join('\n');
+
+      const worklistSnippet = JSON.stringify({
+        Worklists: {
+          Enable: true,
+          Database: mwlDir,
+          FilterIssuerAet: false,
+          LimitAnswers: 100
+        },
+        LuaScripts: ['orthanc-webhook.lua'],
+        DicomModalities: {
+          CR_AET: ['CR_AET', '192.168.1.50', 104],
+          CT_AET: ['CT_AET', '192.168.1.51', 104],
+          MR_AET: ['MR_AET', '192.168.1.52', 104],
+          US_AET: ['US_AET', '192.168.1.53', 104]
+        }
+      }, null, 2);
+
+      const readmeTxt = [
+        'MedCore / Manzouma — Orthanc PACS & DICOM Modality Worklist Setup',
+        '==================================================================',
+        '1. Copy orthanc-webhook.lua into your Orthanc Configuration folder.',
+        '2. Merge orthanc-worklist-snippet.json into your orthanc.json.',
+        `3. Ensure Worklists.Database matches your MedCore MWL folder: ${mwlDir}`,
+        `4. Webhook target: ${webhookUrl}`,
+        '5. Restart the Orthanc Windows service and test connection from MedCore Admin -> PACS.',
+        ''
+      ].join('\n');
+
+      if (String(req.query.format || '').toLowerCase() === 'json') {
+        return res.json({
+          ok: true,
+          webhook_url: webhookUrl,
+          mwl_dir: mwlDir,
+          files: {
+            'orthanc-webhook.lua': luaScript,
+            'orthanc-worklist-snippet.json': worklistSnippet,
+            'README-SETUP.txt': readmeTxt
+          }
+        });
+      }
+
+      const zipBytes = Buffer.from(zipSync({
+        'orthanc-webhook.lua': strToU8(luaScript),
+        'orthanc-worklist-snippet.json': strToU8(worklistSnippet),
+        'README-SETUP.txt': strToU8(readmeTxt)
+      }));
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="manzouma-orthanc-setup.zip"');
+      return res.send(zipBytes);
+    } catch (err) {
+      financeFail(res, err, 'تعذر توليد حزمة إعداد Orthanc PACS.');
     }
   });
 

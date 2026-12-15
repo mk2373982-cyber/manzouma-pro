@@ -2947,6 +2947,11 @@
         RIS.showToast(err.message || 'تعذر الاتصال بخادم Orthanc.', 'error');
       }
     });
+
+    byId('pacsDownloadBundleBtn')?.addEventListener('click', () => {
+      window.location.href = '/api/admin/pacs/setup-bundle';
+      RIS.showToast('بدأ تحميل حزمة إعداد Orthanc (ZIP)...', 'info', 2500);
+    });
   }
 
   async function loadAdminSmartAlerts() {
