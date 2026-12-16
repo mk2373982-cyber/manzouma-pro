@@ -592,7 +592,7 @@
       key: 'prior_studies_archive',
       title: 'أرشيف الفحوصات السابقة والتصوير بالموبايل',
       badge: 'Pro Add-on',
-      description: 'اربط تحاليل وأشعة وأوراق المريض السابقة (ملفات PDF أو صور) بملفه مباشرة، وصوّر مستنداته الجديدة بكاميرا هاتفك عبر رمز QR على الشبكة المحلية — تظهر جميعها للطبيب بجانب محرر التقرير مع عارض مكبّر.'
+      description: 'اربط مستندات وتقارير المريض السابقة (ملفات PDF أو صور) بملفه مباشرة، وصوّر مستنداته الجديدة بكاميرا هاتفك عبر رمز QR على الشبكة المحلية — تظهر جميعها للطبيب بجانب محرر التقرير مع عارض مكبّر.'
     }
   };
 
@@ -2530,7 +2530,7 @@
           `تحية طيبة من ${ctx.centerName}.`,
           '',
           `تم تأكيد حجز ${ctx.studyLabel} بتاريخ ${ctx.dateStr}.`,
-          `يرجى الحضور في الموعد المحدد مع مراعاة تعليمات التحضير للفحص.`
+          `يرجى الحضور في الموعد المحدد.`
         ];
         if (ctx.address) lines.push(`العنوان: ${ctx.address}`);
         if (ctx.phones) lines.push(`للاستفسار: ${ctx.phones}`);
@@ -2542,11 +2542,12 @@
       label: 'تسليم النتيجة للمريض',
       icon: '📋',
       build: (ctx) => {
+        const vocab = getFacilityVocabulary();
         const lines = [
           `أهلاً أ/ ${ctx.patientName}،`,
           `تحية طيبة من ${ctx.centerName}.`,
           '',
-          `تم إتمام ${ctx.studyLabel} بتاريخ ${ctx.dateStr}، والتقرير الطبي جاهز لحضرتك.`,
+          `تم إتمام ${ctx.studyLabel} بتاريخ ${ctx.dateStr}، و${vocab.documentNoun || 'التقرير الطبي'} جاهز لحضرتك.`,
           `اسم الملف المرفق (PDF): ${ctx.pdfName}`
         ];
         if (ctx.address) lines.push(`العنوان: ${ctx.address}`);
@@ -2560,14 +2561,15 @@
       label: 'إرسال للطبيب المعالج',
       icon: '🧑‍⚕️',
       build: (ctx) => {
+        const vocab = getFacilityVocabulary();
         const lines = [
           `السلام عليكم ${ctx.doctorGreeting}`,
           `تحية طيبة من ${ctx.centerName}.`,
           '',
           `• اسم المريض: ${ctx.patientName}`,
-          `• نوع الفحص: ${ctx.studyLabel}`,
-          `• كود الحالة: ${ctx.caseId}${ctx.accession ? ` · رقم الفحص: ${ctx.accession}` : ''}`,
-          `• حالة التقرير: ${ctx.statusLabel}`
+          `• ${vocab.serviceNoun || 'نوع الخدمة'}: ${ctx.studyLabel}`,
+          `• كود الحالة: ${ctx.caseId}${ctx.accession ? ` · رقم المرجع: ${ctx.accession}` : ''}`,
+          `• حالة ${vocab.documentNoun || 'التقرير'}: ${ctx.statusLabel}`
         ];
         if (ctx.statusLabel === 'مكتمل (تم التقرير)') {
           lines.push('', 'التقرير معتمد وجاهز، ويمكن إرسال نسخة PDF عند الطلب.');
@@ -4211,7 +4213,7 @@
 
   function roleLabel(role) {
     if (role === 'admin') return 'مدير النظام';
-    if (role === 'doctor') return 'طبيب الأشعة';
+    if (role === 'doctor') return getFacilityVocabulary().specialistTitle || 'الطبيب المختص';
     if (role === 'reception') return 'الريسبشن';
     return role || 'مستخدم';
   }

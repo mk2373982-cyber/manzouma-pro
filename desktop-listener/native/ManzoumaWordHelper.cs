@@ -101,7 +101,7 @@ namespace ManzoumaWordHelper
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "منظومة الأشعة - Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return 1;
             }
 
@@ -112,7 +112,7 @@ namespace ManzoumaWordHelper
                 {
                     MessageBox.Show(
                         "توجد جلسة Word أخرى مفتوحة حالياً. احفظ وأغلق التقرير المفتوح أولاً قبل فتح حالة جديدة.",
-                        "منظومة الأشعة - Manzouma RIS",
+                        "MedCore / Manzouma",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information
                     );
@@ -131,7 +131,7 @@ namespace ManzoumaWordHelper
                 {
                     MessageBox.Show(
                         "تعذر بدء المساعد الذكي للوورد:\n" + ex.Message,
-                        "منظومة الأشعة - Manzouma RIS",
+                        "MedCore / Manzouma",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
                     );
@@ -278,7 +278,7 @@ namespace ManzoumaWordHelper
 
         void InitializeUi()
         {
-            Text = "Manzouma RIS — المساعد الطبي الذكي";
+            Text = "MedCore / Manzouma — المساعد الطبي الذكي";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = true;
             Font = new Font("Tahoma", 8.5f);
@@ -462,7 +462,7 @@ namespace ManzoumaWordHelper
                     BeginInvoke((Action)(() =>
                     {
                         SetSyncUi(false, "فشل التحميل");
-                        MessageBox.Show("تعذر فتح التقرير:\n" + ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show("تعذر فتح التقرير:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         Close();
                     }));
                 }
@@ -810,7 +810,7 @@ namespace ManzoumaWordHelper
             }
             catch (Exception ex)
             {
-                MessageBox.Show("تعذر حفظ التقرير:\n" + ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("تعذر حفظ التقرير:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -835,11 +835,11 @@ namespace ManzoumaWordHelper
                 _finalized = true;
                 ClearRecoveryBackup();
                 SetStageBadge("completed");
-                MessageBox.Show("تم اعتماد التقرير النهائي وحفظه في ملف الحالة بنجاح ✓", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("تم اعتماد التقرير النهائي وحفظه في ملف الحالة بنجاح ✓", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("تعذر الاعتماد النهائي:\n" + ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("تعذر الاعتماد النهائي:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -860,7 +860,7 @@ namespace ManzoumaWordHelper
             }
             catch (Exception ex)
             {
-                MessageBox.Show("تعذر فتح/طباعة PDF:\n" + ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("تعذر فتح/طباعة PDF:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1087,7 +1087,7 @@ namespace ManzoumaWordHelper
                 if (string.IsNullOrWhiteSpace(sel)) sel = GetWordFullText();
                 if (string.IsNullOrWhiteSpace(sel))
                 {
-                    MessageBox.Show("حدد نصاً داخل Word أولاً لحفظه كقالب.", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("حدد نصاً داخل Word أولاً لحفظه كقالب.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 string title = string.IsNullOrWhiteSpace(_txtNewTplTitle.Text) ? "قالب طبي جديد" : _txtNewTplTitle.Text.Trim();
@@ -1100,11 +1100,11 @@ namespace ManzoumaWordHelper
                 });
                 _txtNewTplTitle.Clear();
                 LoadContextAsync();
-                MessageBox.Show("تم حفظ القالب بنجاح ✓", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("تم حفظ القالب بنجاح ✓", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("تعذر حفظ القالب:\n" + ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("تعذر حفظ القالب:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1147,7 +1147,7 @@ namespace ManzoumaWordHelper
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1190,7 +1190,7 @@ namespace ManzoumaWordHelper
             var match = _snippets.Find(x => string.Equals(x.code, code, StringComparison.OrdinalIgnoreCase));
             if (match == null)
             {
-                MessageBox.Show("لم يتم العثور على اختصار بهذا الكود: " + code, "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("لم يتم العثور على اختصار بهذا الكود: " + code, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             InsertTextIntoWord(match.text + "\n");
@@ -1214,7 +1214,7 @@ namespace ManzoumaWordHelper
                 }
                 catch { }
             }
-            MessageBox.Show("تم توسيع " + replaced + " اختصار داخل المستند.", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("تم توسيع " + replaced + " اختصار داخل المستند.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         void AddCustomSnippet()
@@ -1358,7 +1358,7 @@ namespace ManzoumaWordHelper
             if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out uri) ||
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             {
-                MessageBox.Show("الرابط غير صالح أو غير مدعوم.", "Manzouma RIS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("الرابط غير صالح أو غير مدعوم.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
@@ -1391,7 +1391,7 @@ namespace ManzoumaWordHelper
                     "تم العثور على نسخة استرداد محلية غير معتمدة لهذه الحالة بتاريخ:\n" +
                     recTime.ToString("yyyy-MM-dd HH:mm:ss") +
                     "\n\nهل تريد استعادة المسودة المحلية بدلاً من نسخة الخادم؟",
-                    "استرداد مسودة التقرير — Manzouma RIS",
+                    "استرداد مسودة التقرير — MedCore / Manzouma",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question
                 );

@@ -1,11 +1,19 @@
 (function initReceptionTableModule(global) {
   'use strict';
 
+  function getStartActionLabel(modality) {
+    const mod = String(modality || '').trim().toUpperCase();
+    if (mod === 'LAB') return 'سحب العينة';
+    if (mod === 'CLINIC') return 'دخول للعيادة';
+    if (mod === 'PHYSIO') return 'بدء الجلسة';
+    return 'دخول للجهاز';
+  }
+
   function buildStudyRowMenuHtml(s, queueNo) {
     const RIS = global.RIS;
     const imgCount = Number(s.images_count ?? s.image_count) || 0;
     const isSent = s.status === 'in_review';
-    const isPacsAllowed = !global.RISFacilityMode || global.RISFacilityMode.isPacsAllowed();
+    const isPacsAllowed = !global.RISFacilityMode || global.RISFacilityMode.isPacsAllowed(null, s);
     const vocab = RIS.getFacilityVocabulary();
     return `
       <div class="px-3 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">الملف والمتابعة</div>
@@ -14,7 +22,7 @@
         <span class="text-[10px] text-slate-400">ملف</span>
       </button>
       <button type="button" data-action="folder" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
-        <span>إدارة الصور / المرفقات</span>
+        <span>${isPacsAllowed ? 'إدارة الصور / المرفقات' : 'إدارة المرفقات والمستندات'}</span>
         <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono text-slate-600 tabular-nums">${imgCount}</span>
       </button>
       <button type="button" data-action="request-edit" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
@@ -63,12 +71,13 @@
     const isCancelledOrRescheduled = s.status === 'cancelled' || s.status === 'rescheduled';
     const pendingApprovals = Number(s.pending_approvals_count) || 0;
     const receiptPrinted = Number(s.receipt_printed_count) > 0;
+    const isPacsForRow = !global.RISFacilityMode || global.RISFacilityMode.isPacsAllowed(null, s);
 
     let primaryActionHtml = '';
     if (isCompleted) {
       primaryActionHtml = `<button type="button" data-action="report" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shadow-sm">طباعة التقرير</button>`;
     } else if (isSent) {
-      primaryActionHtml = `<button type="button" data-action="folder" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200/80 rounded-lg transition-colors whitespace-nowrap" title="فتح ملف الحالة والصور والمرفقات">مراجعة / صور</button>`;
+      primaryActionHtml = `<button type="button" data-action="folder" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200/80 rounded-lg transition-colors whitespace-nowrap" title="${isPacsForRow ? 'فتح ملف الحالة والصور والمرفقات' : 'فتح ملف الحالة والمرفقات'}">${isPacsForRow ? 'مراجعة / صور' : 'مراجعة / ملف'}</button>`;
     } else if (!isCancelledOrRescheduled) {
       primaryActionHtml = `<button type="button" data-action="send-doctor" data-id="${s.id}" class="px-2.5 py-1.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors whitespace-nowrap shadow-sm">${RIS.escapeHtml(vocab.sendButtonLabel || 'إرسال للطبيب')}</button>`;
     }
@@ -110,7 +119,7 @@
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-xs font-bold text-teal-700 font-mono">${RIS.escapeHtml(s.modality)}</span>
             <span class="text-slate-300">·</span>
-            <span class="text-[11px] font-mono ${imgCount > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'} tabular-nums">${imgCount} صور</span>
+            <span class="text-[11px] font-mono ${imgCount > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'} tabular-nums">${imgCount} ${isPacsForRow ? 'صور' : 'مرفق'}</span>
             ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s) : ''}
             ${s.package_code ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[10px] font-mono font-bold text-teal-800">${RIS.escapeHtml(s.package_code)} (${RIS.escapeHtml(s.package_remaining_sessions ?? 0)}/${RIS.escapeHtml(s.package_total_sessions ?? 0)})</span>` : ''}
           </div>
@@ -144,7 +153,7 @@
             ? `<div class="text-[11px] text-slate-500 mt-0.5 truncate max-w-[130px]" title="${RIS.escapeHtml(s.assigned_doctor_name)}">إلى: ${RIS.escapeHtml(s.assigned_doctor_name)}</div>`
             : ''}
           ${s.status === 'waiting'
-            ? `<button type="button" data-action="start" data-id="${s.id}" class="text-[11px] text-slate-500 hover:text-teal-800 underline mt-1 block">دخول للجهاز</button>`
+            ? `<button type="button" data-action="start" data-id="${s.id}" class="text-[11px] text-slate-500 hover:text-teal-800 underline mt-1 block">${RIS.escapeHtml(getStartActionLabel(s.modality))}</button>`
             : ''}
         </td>
         <td class="py-2.5 px-2.5 whitespace-nowrap text-left">

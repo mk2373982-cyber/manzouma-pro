@@ -35,6 +35,8 @@
         studyNamePlaceholder: 'مثال: أشعة مقطعية على المخ بدون صبغة',
         notesLabel: 'ملاحظات فني الأشعة / التاريخ المرضي',
         notesPlaceholder: 'ملاحظات للفني أو سبب الفحص...',
+        englishNameLabel: 'الاسم بالإنجليزية (للتقرير وجهاز الأشعة)',
+        serviceColumnLabel: 'الجهاز والفحص',
         presetsLabel: 'الفحوصات الجاهزة السريعة'
       }
     },
@@ -61,6 +63,8 @@
         studyNamePlaceholder: 'مثال: صورة دم كاملة CBC + وظائف كبد وكلى',
         notesLabel: 'نوع العينة / شروط الصيام والسحب',
         notesPlaceholder: 'مثال: عينة دم وريدي EDTA — صيام 8 ساعات...',
+        englishNameLabel: 'الاسم بالإنجليزية (لتقرير التحليل)',
+        serviceColumnLabel: 'التحليل',
         presetsLabel: 'باقات التحاليل السريعة'
       }
     },
@@ -87,6 +91,8 @@
         studyNamePlaceholder: 'مثال: كشف باطنة عامة / استشارة متابعة',
         notesLabel: 'الشكوى المبدئية / التخصص والطبيب',
         notesPlaceholder: 'مثال: كشف جديد — قياس ضغط وسكر مبدئي...',
+        englishNameLabel: 'الاسم بالإنجليزية (للملف والروشتة)',
+        serviceColumnLabel: 'الكشف / التخصص',
         presetsLabel: 'أنواع الكشوفات والاستشارات السريعة'
       }
     },
@@ -113,6 +119,8 @@
         studyNamePlaceholder: 'مثال: جلسة تأهيل فقرات قطنية / تقييم علاج طبيعي مبدئي',
         notesLabel: 'التشخيص المبدئي / ملاحظات أخصائي العلاج الطبيعي',
         notesPlaceholder: 'مثال: انزلاق غضروفي قطني L4-L5 — ألم أسفل الظهر...',
+        englishNameLabel: 'الاسم بالإنجليزية (للملف وتقرير التأهيل)',
+        serviceColumnLabel: 'الجلسة / البرنامج',
         presetsLabel: 'برامج وجلسات التأهيل السريعة'
       }
     },
@@ -139,6 +147,8 @@
         studyNamePlaceholder: 'مثال: أشعة مقطعية / صورة دم CBC / كشف عيادة / جلسة علاج طبيعي',
         notesLabel: 'ملاحظات القسم / نوع العينة / الشكوى',
         notesPlaceholder: 'ملاحظات للفني أو المعمل أو الطبيب أو أخصائي العلاج الطبيعي...',
+        englishNameLabel: 'الاسم بالإنجليزية (للتقرير وجهاز الأشعة)',
+        serviceColumnLabel: 'القسم والخدمة',
         presetsLabel: 'الخدمات السريعة (أشعة · تحاليل · عيادات · علاج طبيعي)'
       }
     }
@@ -753,6 +763,15 @@
     if (notesLabel) notesLabel.textContent = cfg.reception.notesLabel;
     const notesInput = doc.getElementById('technician_notes');
     if (notesInput) notesInput.placeholder = cfg.reception.notesPlaceholder;
+
+    const engNameLabel = doc.getElementById('patientEnglishNameLabel');
+    if (engNameLabel && cfg.reception.englishNameLabel) {
+      engNameLabel.textContent = cfg.reception.englishNameLabel;
+    }
+    const serviceColHeader = doc.getElementById('studiesColServiceHeader');
+    if (serviceColHeader && cfg.reception.serviceColumnLabel) {
+      serviceColHeader.textContent = cfg.reception.serviceColumnLabel;
+    }
 
     // Mode badge in reception header if present
     const modeBadge = doc.getElementById('activeFacilityModeBadge');

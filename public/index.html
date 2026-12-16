@@ -88,7 +88,7 @@
     <section aria-label="ملخص الاستقبال اليومي" class="hero-stage p-6 sm:p-7 text-white">
       <img
         src="/radiology_suite_banner_1795942008584.webp"
-        alt="واجهة مركز الأشعة التشخيصي الحديث"
+        alt="واجهة المنظومة الطبية المتكاملة"
         referrerPolicy="no-referrer"
         onerror="this.style.display='none'"
         class="hero-stage-img"
@@ -239,7 +239,7 @@
             </div>
 
             <div>
-              <label for="patientEnglishName" class="block text-xs font-semibold text-slate-700 mb-1">الاسم بالإنجليزية (للتقرير وجهاز الأشعة)</label>
+              <label id="patientEnglishNameLabel" for="patientEnglishName" class="block text-xs font-semibold text-slate-700 mb-1">الاسم بالإنجليزية (للملف والتقرير)</label>
               <input type="text" id="patientEnglishName" dir="ltr" placeholder="e.g. Karim Abdelrahman Mahmoud" class="atelier-input font-mono text-xs">
             </div>
 
@@ -548,7 +548,7 @@
               <tr class="bg-slate-50/90 border-b border-slate-200/80 text-xs font-bold text-slate-500">
                 <th class="py-2.5 px-2.5 whitespace-nowrap">رقم الفحص</th>
                 <th class="py-2.5 px-2.5 whitespace-nowrap">المريض</th>
-                <th class="py-2.5 px-2.5 whitespace-nowrap">الجهاز والفحص</th>
+                <th id="studiesColServiceHeader" class="py-2.5 px-2.5 whitespace-nowrap">الخدمة / الفحص</th>
                 <th class="py-2.5 px-2.5 whitespace-nowrap">الحساب</th>
                 <th class="py-2.5 px-2.5 whitespace-nowrap">الحالة</th>
                 <th class="py-2.5 px-2.5 whitespace-nowrap text-left w-[1%]">إجراءات</th>
@@ -1017,7 +1017,7 @@
               <option value="Insurance">تأمين طبي (Insurance)</option>
             </select>
           </div>
-          <p class="text-[11px] text-red-600 -mt-1">سيتم سحب الفحص من قائمة الأشعة وحسابات الإيرادات وإدراجه كملغى.</p>
+          <p class="text-[11px] text-red-600 -mt-1">سيتم سحب الحالة من قائمة الانتظار وحسابات الإيرادات وإدراجها كملغاة.</p>
         </div>
 
         <div>
@@ -1317,7 +1317,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h4 class="font-display text-sm font-bold text-[#0B1F3A]">دمج فحوصات / تحاليل سابقة</h4>
-              <p class="text-[11px] text-slate-500 mt-0.5">اربط تحاليل وأشعة وأوراق المريض السابقة (PDF / صور) بملفه لتظهر للطبيب مع التقرير</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">اربط مستندات وتقارير المريض السابقة (PDF / صور) بملفه لتظهر للطبيب مع التقرير</p>
             </div>
             <div class="flex items-center gap-2">
               <span id="priorAttachmentsCount" class="hidden px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 tabular-nums">0 ملف</span>
