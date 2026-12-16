@@ -135,3 +135,31 @@ test('printCanvasPages refuses to print an empty or broken preview', async () =>
     await assert.rejects(w.RIS.printCanvasPages([broken]), /لا توجد صفحات جاهزة للطباعة/);
   } finally { dom.window.close(); }
 });
+
+test('report header prefers english_name with dir="ltr" and falls back to Arabic full_name when empty', () => {
+  const { w, dom } = printWindow('doctor.html');
+  try {
+    const htmlWithEn = w.RIS.buildReportMetaTableHtml({
+      id: 1,
+      full_name: 'محمد أحمد علي',
+      english_name: 'Mohamed Ahmed Ali',
+      age: 35,
+      gender: 'ذكر',
+      modality: 'CT',
+      study_name: 'CT Brain'
+    });
+    assert.match(htmlWithEn, /dir="ltr"[^>]*>Mohamed Ahmed Ali</);
+    assert.doesNotMatch(htmlWithEn, /محمد أحمد علي/);
+
+    const htmlFallbackAr = w.RIS.buildReportMetaTableHtml({
+      id: 2,
+      full_name: 'محمد أحمد علي',
+      english_name: '   ',
+      age: 35,
+      gender: 'ذكر',
+      modality: 'CT',
+      study_name: 'CT Brain'
+    });
+    assert.match(htmlFallbackAr, /dir="auto"[^>]*>محمد أحمد علي</);
+  } finally { dom.window.close(); }
+});

@@ -158,7 +158,7 @@ module.exports = function registerReportRoutes(app, deps) {
             });
           }
           return tx.get(
-            `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor,
+            `SELECT s.*, p.patient_code, p.full_name, p.english_name, p.age, p.gender, p.phone, p.referring_doctor,
                     doc.full_name AS assigned_doctor_name, doc.username AS assigned_doctor_username
              FROM studies s
              INNER JOIN patients p ON p.id = s.patient_id
@@ -605,7 +605,7 @@ module.exports = function registerReportRoutes(app, deps) {
           }
 
           const updatedStudy = await tx.get(
-            `SELECT s.*, p.patient_code, p.full_name, p.age, p.gender, p.phone, p.referring_doctor,
+            `SELECT s.*, p.patient_code, p.full_name, p.english_name, p.age, p.gender, p.phone, p.referring_doctor,
                     doc.full_name AS assigned_doctor_name, doc.username AS assigned_doctor_username
              FROM studies s
              INNER JOIN patients p ON p.id = s.patient_id

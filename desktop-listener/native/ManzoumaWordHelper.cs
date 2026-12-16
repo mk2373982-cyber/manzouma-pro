@@ -1013,7 +1013,15 @@ namespace ManzoumaWordHelper
             var study = ctx.ContainsKey("study") ? ctx["study"] as Dictionary<string, object> : null;
             if (study != null)
             {
-                _lblPatientName.Text = Convert.ToString(study.ContainsKey("full_name") ? study["full_name"] : "—");
+                string enName = study.ContainsKey("report_patient_name") && study["report_patient_name"] != null
+                    ? Convert.ToString(study["report_patient_name"]).Trim()
+                    : (study.ContainsKey("english_name") && study["english_name"] != null
+                        ? Convert.ToString(study["english_name"]).Trim()
+                        : "");
+                string arName = study.ContainsKey("full_name") && study["full_name"] != null
+                    ? Convert.ToString(study["full_name"]).Trim()
+                    : "";
+                _lblPatientName.Text = !string.IsNullOrEmpty(enName) ? enName : (!string.IsNullOrEmpty(arName) ? arName : "—");
                 string age = study.ContainsKey("age") && study["age"] != null ? Convert.ToString(study["age"]) + " س" : "";
                 string mod = Convert.ToString(study.ContainsKey("modality") ? study["modality"] : "");
                 string sname = Convert.ToString(study.ContainsKey("study_name") ? study["study_name"] : "");

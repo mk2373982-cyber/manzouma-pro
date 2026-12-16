@@ -1349,12 +1349,14 @@
     const codeHtml = has
       ? `<span class="lh-mono">${escapeHtml(study.patient_code || study.patient_id || '—')}</span>${study.accession_number ? ` <span class="lh-meta-muted lh-mono">· ${escapeHtml(study.accession_number)}</span>` : ''}`
       : '—';
+    const enPatientName = String(study.english_name || study.patient_name_en || '').trim();
+    const displayPatientName = enPatientName || study.full_name || '—';
     return `
       <table class="lh-meta">
         <colgroup><col style="width:40%"><col style="width:30%"><col style="width:30%"></colgroup>
         <tbody>
           <tr>
-            ${cell('Patient Name', 'اسم المريض', `<span dir="auto" class="lh-meta-name">${escapeHtml(study.full_name || '—')}</span>`)}
+            ${cell('Patient Name', 'اسم المريض', `<span dir="${enPatientName ? 'ltr' : 'auto'}" class="lh-meta-name">${escapeHtml(displayPatientName)}</span>`)}
             ${cell('Age / Sex', 'السن / النوع', has ? `${escapeHtml(ageDisplay)} / ${escapeHtml(genderEn)}` : '—')}
             ${cell('Date', 'التاريخ', has ? `<span class="lh-mono">${escapeHtml(formatDateEn(study.created_at))}</span>` : '—')}
           </tr>

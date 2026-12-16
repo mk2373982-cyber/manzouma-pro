@@ -255,6 +255,8 @@ function createWordAddinRouter({
         physio_package_info: physioPackageInfo,
         study: {
           ...enriched,
+          patient_name_en: String(enriched.english_name || '').trim(),
+          report_patient_name: String(enriched.english_name || '').trim() || enriched.full_name || '',
           report_stage: reportStage
         },
         doctor: {
