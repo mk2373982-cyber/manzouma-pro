@@ -25,7 +25,7 @@ test('review binds exact archived PDF bytes, owner, demographics, attachments an
   const { create, call, doctor, rec, admin, base, run } = await staff(t);
   const study = await create();
   const route = `/api/studies/${study.id}`;
-  const report = '<p>Normal findings — نتيجة طبيعية</p>';
+  const report = '<p>Normal findings — نتيجة طبيعية</p><p>Conclusion: Normal study.</p>';
   const prepare = () => call(route + '/report-review', { cookie:doctor, method:'POST', body:{ report_text:report, expected_report_text:'' } });
   await call(route + '/report-review', { cookie:rec, method:'POST', expected:403, body:{report_text:report} });
   let review = (await prepare()).data;
@@ -158,7 +158,7 @@ test('review and approval work with an uploaded opaque JPEG logo and archive the
   assert.equal(uploaded.status, 200, await uploaded.text());
   const study = await create();
   const route = `/api/studies/${study.id}`;
-  const body = { report_text: '<p>Normal findings — نتيجة طبيعية</p>', expected_report_text: '', signature_name: 'Dr Test' };
+  const body = { report_text: '<p>Normal findings — نتيجة طبيعية</p><p>Conclusion: Normal study.</p>', expected_report_text: '', signature_name: 'Dr Test' };
   const review = (await call(route + '/report-review', { cookie: doctor, method: 'POST', body })).data;
   assert.ok(review.page_count > 0);
   const previewResponse = await fetch(base + review.url, { headers: { cookie: doctor } });

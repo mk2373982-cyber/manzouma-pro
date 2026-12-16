@@ -121,7 +121,7 @@ test('strict provider privacy blocks report and Word access to unassigned and ot
   const legacyReportStudy = await createStudy(env, admin, 'Legacy unassigned report');
   await env.call(`/api/studies/${legacyReportStudy.id}/report`, {
     cookie: doctor.cookie, method: 'PUT', expected: 200,
-    body: { status: 'completed', report_text: '<p>Approved without assignment mutation</p>', signature_name: 'Release Doctor' }
+    body: { status: 'completed', report_text: '<p>Approved without assignment mutation</p><p>Conclusion: Normal.</p>', signature_name: 'Release Doctor' }
   });
   const reportAssignment = await env.all(
     'SELECT status, assigned_doctor_id, performing_provider_id FROM studies WHERE id = ?', [legacyReportStudy.id]

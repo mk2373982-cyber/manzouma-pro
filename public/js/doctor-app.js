@@ -665,141 +665,15 @@
     }
   }
 
+  const worklistModule = window.DoctorWorklist.createDoctorWorklistController({
+    els,
+    state,
+    selectStudy: (studyId) => selectStudy(studyId),
+    loadStudies: (silent) => loadStudies(silent)
+  });
+
   function renderWorklist() {
-    const q = state.docSearch.toLowerCase();
-    const myId = state.currentUser ? Number(state.currentUser.id) : null;
-    const isDoctorRole = Boolean(state.currentUser && state.currentUser.role === 'doctor');
-    const toggles = RIS.facilityMode?.getEffectiveFeatureToggles?.() || {};
-    const vocab = RIS.getFacilityVocabulary();
-
-    const modeCfg = RIS.facilityMode?.getModeConfig?.();
-    const allowedModalities = modeCfg && Array.isArray(modeCfg.modalities) ? new Set(modeCfg.modalities) : null;
-
-    const filtered = state.studies.filter((s) => {
-      if (s.status === 'cancelled' || s.status === 'rescheduled') return false;
-      if (allowedModalities && !allowedModalities.has(s.modality)) return false;
-      if (isDoctorRole && myId) {
-        const effProv = s.performing_provider_id || s.assigned_doctor_id || null;
-        if (effProv && Number(effProv) !== myId) return false;
-        if (toggles.strict_provider_privacy && Number(effProv) !== myId) return false;
-      }
-      if (state.docModalityFilter && s.modality !== state.docModalityFilter) return false;
-      if (state.docStatusFilter === 'pending' && s.status === 'completed') return false;
-      if (state.docStatusFilter === 'ready_for_review' && s.status !== 'in_review' && s.status !== 'ready_for_review') return false;
-      if (state.docStatusFilter === 'completed' && s.status !== 'completed') return false;
-      if (q) {
-        const hay = `${s.full_name} #${s.patient_id} ${s.patient_id} ${s.accession_number} ${s.patient_code} ${s.phone || ''} ${s.study_name} ${s.assigned_doctor_name || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const getPriority = (item) => {
-      const isAssignedToMe = myId && Number(item.assigned_doctor_id) === myId;
-      if (item.status === 'in_review' && isAssignedToMe) return 0;
-      if (item.status === 'in_review') return 1;
-      if (item.status === 'ready_for_review') return 2;
-      if (item.status === 'in_progress') return 3;
-      if (item.status === 'waiting') return 4;
-      return 5;
-    };
-
-    filtered.sort((a, b) => {
-      const diff = getPriority(a) - getPriority(b);
-      if (diff !== 0) return diff;
-      const sentA = a.sent_to_doctor_at ? Date.parse(a.sent_to_doctor_at.replace(' ', 'T') + 'Z') || 0 : 0;
-      const sentB = b.sent_to_doctor_at ? Date.parse(b.sent_to_doctor_at.replace(' ', 'T') + 'Z') || 0 : 0;
-      if (sentA !== sentB) return sentB - sentA;
-      return (Number(b.id) || 0) - (Number(a.id) || 0);
-    });
-
-    const delayedCount = filtered.filter((item) => typeof RIS.getStudyWaitMinutes === 'function' && RIS.getStudyWaitMinutes(item) >= 30).length;
-    els.worklistCount.textContent = delayedCount > 0
-      ? `${filtered.length} حالة · ⏱ ${delayedCount} متأخرة`
-      : `${filtered.length} حالة`;
-
-    if (!filtered.length) {
-      els.worklistContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">لا توجد حالات مطابقة حالياً.</div>`;
-      return;
-    }
-
-    els.worklistContainer.innerHTML = filtered.map((s) => {
-      const isSelected = String(s.id) === String(state.selectedStudyId);
-      const isInReview = s.status === 'in_review';
-      const isAssignedToMe = isInReview && myId && Number(s.assigned_doctor_id) === myId;
-      const isReady = s.status === 'ready_for_review' || isInReview;
-      const imgCount = Number(s.image_count) || 0;
-      const totalExams = Number(s.patient_study_count) || 1;
-      const statusColor = s.status === 'completed'
-        ? 'text-emerald-400'
-        : isAssignedToMe
-          ? 'text-cyan-300'
-          : isReady
-            ? 'text-indigo-300'
-            : s.status === 'in_progress'
-              ? 'text-sky-400'
-              : 'text-amber-400';
-      const pacsAllowedForRow = !window.RISFacilityMode || window.RISFacilityMode.isPacsAllowed(null, s);
-      const isPacsReady = Boolean(pacsAllowedForRow && (s.images_ready || s.pacs_status === 'Images Ready'));
-      const statusLabel = s.status === 'completed'
-        ? 'مكتمل'
-        : isAssignedToMe
-          ? 'مرسلة لك ✓'
-          : isInReview
-            ? (s.assigned_doctor_name ? `مرسلة · ${s.assigned_doctor_name}` : 'مرسلة للمراجعة ✓')
-            : isPacsReady
-              ? 'Images Ready · جاهز'
-              : s.status === 'ready_for_review'
-                ? 'جاهز للمراجعة'
-                : s.status === 'in_progress'
-                  ? 'قيد الكتابة'
-                  : 'في الانتظار';
-
-      const rowBg = isSelected
-        ? 'bg-teal-900/55 ring-1 ring-inset ring-teal-400/50'
-        : isAssignedToMe
-          ? 'bg-indigo-950/80 hover:bg-indigo-900/65 ring-1 ring-inset ring-cyan-400/35'
-          : isReady
-            ? 'bg-indigo-950/50 hover:bg-indigo-900/45'
-            : 'hover:bg-white/5';
-
-      const studyDay = s.created_at ? String(s.created_at).slice(0, 10) : '';
-      const showDayChip = Boolean(studyDay && state.docDateFilter !== 'today');
-
-      return `
-        <button
-          type="button"
-          data-study-id="${s.id}"
-          class="worklist-item w-full text-right p-3.5 transition-colors block ${rowBg}"
-        >
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <span class="font-bold text-sm text-white truncate">${RIS.escapeHtml(s.full_name)}</span>
-            <span class="text-[11px] font-mono font-bold text-teal-300 shrink-0">${RIS.escapeHtml(s.modality)}</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <div class="text-xs text-slate-300 truncate">${RIS.escapeHtml(s.study_name)}</div>
-            <div class="flex items-center gap-1 shrink-0">
-              ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s, { dark: true }) : ''}
-              ${showDayChip ? `<span class="text-[10px] font-mono text-slate-400 bg-slate-900/80 border border-slate-700/70 px-1.5 py-0.5 rounded shrink-0" dir="ltr">${RIS.escapeHtml(studyDay)}</span>` : ''}
-            </div>
-          </div>
-          ${(() => {
-            const vCount = Number(s.visit_study_count) || 1;
-            if (vCount < 2) return '';
-            const vIds = String(s.visit_study_ids || '').split(',').filter(Boolean);
-            const vNames = String(s.visit_study_names || '').split(' · ');
-            return `<div class="visit-chip-row" title="عناصر الزيارة الموحدة">${vNames.map((nm, i) => {
-              const own = String(vIds[i] || '') === String(s.id);
-              return `<span class="visit-chip ${own ? 'is-own' : ''}">${i + 1}. ${RIS.escapeHtml(nm)}</span>`;
-            }).join('')}</div>`;
-          })()}
-          <div class="flex items-center justify-between gap-2 mt-2 text-[11px]">
-            <span class="font-mono text-slate-400 truncate"><span class="text-teal-300 font-extrabold">ID ${RIS.escapeHtml(s.patient_code)}</span> · ${RIS.escapeHtml(s.accession_number)} · <span class="${imgCount > 0 ? 'text-cyan-300 font-semibold' : 'text-slate-500'}">${imgCount} صور</span>${isPacsReady ? ' · <span class="text-emerald-300 font-extrabold">PACS ✓</span>' : ''}${totalExams > 1 ? ` · <span class="text-teal-300 font-semibold">${totalExams} ${RIS.escapeHtml(vocab.servicePlural)}</span>` : ''}</span>
-            <span class="font-bold ${statusColor} shrink-0">${RIS.escapeHtml(statusLabel)}</span>
-          </div>
-        </button>
-      `;
-    }).join('');
+    worklistModule.renderWorklist();
   }
 
   function setActiveSideTab(tabName) {
@@ -2648,261 +2522,30 @@
   });
   structuredEls.physioPanel?.addEventListener('input', () => syncStructuredPanelToEditor('physio'));
 
-  // ─── Save Draft, Approve, Print A4 & Unified Case PDF ───────────────────
-
-  function getSerializedReportHtml() {
-    const inner = els.reportEditor.innerHTML || '';
-    if (!inner.trim()) return '';
-    const edStyle = els.reportEditor.getAttribute('style') || '';
-    const edDir = els.reportEditor.getAttribute('dir') || '';
-    const singlePage = els.reportEditor.getAttribute('data-single-page') === '1';
-    if (edStyle || edDir || singlePage) {
-      const spAttr = singlePage ? ' data-single-page="1"' : '';
-      const dirAttr = edDir ? ` dir="${RIS.escapeHtml(edDir)}"` : '';
-      const styleAttr = edStyle ? ` style="${RIS.escapeHtml(edStyle)}"` : '';
-      return RIS.sanitizeReportHtml(`<div${spAttr}${dirAttr}${styleAttr}>${inner}</div>`);
-    }
-    return RIS.sanitizeReportHtml(inner);
-  }
-
-  function syncApprovedPdfButton() {
-    const study = state.studiesMap.get(String(state.selectedStudyId));
-    const isCompleted = study?.status === 'completed';
-    const url = isCompleted ? RIS.approvedPrintUrl(study) : '';
-    if (els.unifiedPreviewLink) {
-      els.unifiedPreviewLink.textContent = 'طباعة PDF';
-      els.unifiedPreviewLink.classList.toggle('hidden', !isCompleted || !url);
-      if (isCompleted && url) els.unifiedPreviewLink.href = url;
-      else els.unifiedPreviewLink.removeAttribute('href');
-    }
-    const pdfWrap = document.getElementById('completedPdfPreviewWrap');
-    const pdfFrame = document.getElementById('completedPdfPreviewFrame');
-    const paperOuter = document.getElementById('paperScaleOuter');
-    if (pdfWrap && pdfFrame) {
-      if (isCompleted && url) {
-        pdfWrap.classList.remove('hidden');
-        if (pdfFrame.dataset.loadedUrl !== url) {
-          pdfFrame.src = url;
-          pdfFrame.dataset.loadedUrl = url;
-        }
-        paperOuter?.classList.add('hidden');
-      } else {
-        pdfWrap.classList.add('hidden');
-        pdfFrame.removeAttribute('src');
-        delete pdfFrame.dataset.loadedUrl;
-        paperOuter?.classList.remove('hidden');
-      }
-    }
-  }
-
-  document.getElementById('togglePdfVsTextBtn')?.addEventListener('click', () => {
-    const pdfFrame = document.getElementById('completedPdfPreviewFrame');
-    const paperOuter = document.getElementById('paperScaleOuter');
-    const btn = document.getElementById('togglePdfVsTextBtn');
-    if (!pdfFrame || !paperOuter) return;
-    const showingPdf = !pdfFrame.classList.contains('hidden');
-    pdfFrame.classList.toggle('hidden', showingPdf);
-    paperOuter.classList.toggle('hidden', !showingPdf);
-    if (btn) btn.textContent = showingPdf ? 'عرض ملف PDF' : 'عرض نص التقرير';
+  // ─── Save Draft, Approve, Print A4 & Macros (Modular DoctorEditor) ──────
+  const editorModule = window.DoctorEditor.createDoctorEditorController({
+    els,
+    structuredEls,
+    state,
+    currentSignatureName,
+    collectActiveClinicalData,
+    hydrateEditorFromSavedHtml,
+    populateA4FromStudy,
+    hydrateStructuredPanelsFromStudy,
+    renderPaperSignature,
+    ensureSinglePageFitBeforeFinalize,
+    launchZeroDownloadWord,
+    focusSystemReportEditor,
+    loadStudies
   });
+  const {
+    getSerializedReportHtml,
+    syncApprovedPdfButton
+  } = editorModule;
+  const workflow = editorModule.bindEvents();
 
-  async function persistReport(targetStatus, { forceApprove = false } = {}) {
-    if (!state.selectedStudyId) {
-      RIS.showToast('اختر حالة أولاً قبل الحفظ', 'warning');
-      return;
-    }
-    const plain = els.reportEditor.textContent.trim();
-    if (targetStatus === 'completed' && !plain) {
-      RIS.showToast('لا يمكن اعتماد تقرير فارغ — اكتب التقرير أو أدرج قالباً أولاً', 'warning');
-      return;
-    }
-
-    const sanitized = getSerializedReportHtml();
-    els.approveReportBtn.disabled = true;
-    els.saveDraftBtn.disabled = true;
-
-    try {
-      const body = {
-        report_text: sanitized,
-        status: targetStatus,
-        expected_report_text: state.editorBaseline,
-        signature_name: currentSignatureName(),
-        ...(forceApprove ? { force_approve: true } : {})
-      };
-      const clinicalPayload = collectActiveClinicalData();
-      if (clinicalPayload) body.clinical_data = clinicalPayload;
-      const updated = await RIS.apiFetch(`/api/studies/${state.selectedStudyId}/report`, {
-        method: 'PUT',
-        body
-      });
-      if (updated && updated.queued_offline) {
-        return;
-      }
-      state.studiesMap.set(String(updated.id), updated);
-      if (String(state.selectedStudyId) === String(updated.id)) {
-        hydrateEditorFromSavedHtml(updated.report_text || '');
-        state.editorBaseline = getSerializedReportHtml();
-        if (updated.status === 'completed') state.signatureInserted = true;
-        populateA4FromStudy(updated);
-        hydrateStructuredPanelsFromStudy(updated);
-        renderPaperSignature();
-      }
-      RIS.showToast(
-        targetStatus === 'completed'
-          ? 'تم توقيع التقرير وتجهيز الملف الموحد للاستقبال.'
-          : 'تم حفظ المسودة بنجاح',
-        'success'
-      );
-      await loadStudies(true);
-    } catch (err) {
-      if (err && err.code === 'CLINICAL_GUARD_WARNING' && !forceApprove && targetStatus === 'completed') {
-        const proceed = await RIS.showConfirmModal({
-          title: 'تنبيه الحارس السريري الذكي',
-          message: err.message,
-          confirmLabel: 'تأكيد الاعتماد يدوياً',
-          cancelLabel: 'مراجعة التقرير',
-          dangerous: true
-        });
-        if (proceed) {
-          await persistReport(targetStatus, { forceApprove: true });
-        }
-        return;
-      }
-      RIS.showToast(err.message, 'error');
-    } finally {
-      const locked = state.studiesMap.get(String(state.selectedStudyId))?.status === 'completed';
-      els.approveReportBtn.disabled = locked;
-      els.saveDraftBtn.disabled = locked;
-    }
-  }
-
-  // ─── Smart Text Macros (.norm, .cxr, .usabd, .labok, .rxok + personal templates) ─
-  const BUILTIN_SMART_MACROS = {
-    '.norm': 'No significant abnormality detected. Conclusion: Normal study.',
-    '.cxr': 'Both lung fields are clear. Normal cardiothoracic ratio. No pleural effusion. Conclusion: Normal chest X-ray.',
-    '.usabd': 'Liver, gallbladder, spleen, pancreas and both kidneys appear normal in size and echotexture. Conclusion: Normal abdominal ultrasound.',
-    '.labok': 'All tested parameters are within normal reference intervals.',
-    '.rxok': 'الالتزام بالجرعة الموصوفة والمتابعة خلال أسبوعين.'
-  };
-
-  function resolveSmartMacroExpansion(token) {
-    const lower = String(token || '').trim().toLowerCase();
-    if (!lower.startsWith('.') || lower.length < 2) return '';
-    if (BUILTIN_SMART_MACROS[lower]) return BUILTIN_SMART_MACROS[lower];
-    for (const tpl of state.templates || []) {
-      const title = String(tpl.title || '').trim().toLowerCase();
-      if (title === lower || title.startsWith(`${lower} `)) {
-        return String(tpl.template_body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      }
-    }
-    return '';
-  }
-
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Tab' && ev.key !== ' ') return;
-    const target = ev.target;
-    if (!target || !(target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && target.type === 'text'))) return;
-    const pos = target.selectionStart;
-    if (typeof pos !== 'number' || pos !== target.selectionEnd) return;
-    const before = target.value.slice(0, pos);
-    const match = before.match(/(^|\s)(\.[a-zA-Z0-9_\u0600-\u06FF]{2,24})$/);
-    if (!match) return;
-    const token = match[2];
-    const expansion = resolveSmartMacroExpansion(token);
-    if (!expansion) return;
-    ev.preventDefault();
-    const startIdx = pos - token.length;
-    const after = target.value.slice(pos);
-    const suffix = ev.key === ' ' ? ' ' : '';
-    target.value = `${target.value.slice(0, startIdx)}${expansion}${suffix}${after}`;
-    const nextPos = startIdx + expansion.length + suffix.length;
-    target.setSelectionRange(nextPos, nextPos);
-    target.dispatchEvent(new Event('input', { bubbles: true }));
-    RIS.showToast(`تم توسيع الاختصار ${token}`, 'info', 1800);
-  });
-
-  els.saveDraftBtn?.addEventListener('click', () => persistReport('in_progress'));
-  const workflow = window.RISDoctorWorkflow.create({
-    current: () => state.studiesMap.get(String(state.selectedStudyId)),
-    html: getSerializedReportHtml,
-    clinicalData: collectActiveClinicalData,
-    baseline: () => state.editorBaseline,
-    signature: currentSignatureName,
-    ensureSinglePageFit: ensureSinglePageFitBeforeFinalize,
-    openDirectWord: (opts) => launchZeroDownloadWord(opts),
-    onSystemEditor: (opts) => focusSystemReportEditor(opts),
-    getTemplates: () => state.templates,
-    onApproved: async updated => {
-      state.studiesMap.set(String(updated.id), updated);
-      if (String(state.selectedStudyId) === String(updated.id)) {
-        hydrateEditorFromSavedHtml(updated.report_text || '');
-        state.editorBaseline = getSerializedReportHtml();
-        state.signatureInserted = true;
-        populateA4FromStudy(updated);
-        hydrateStructuredPanelsFromStudy(updated);
-        renderPaperSignature();
-      }
-      await loadStudies(true);
-    }
-  });
-  els.approveReportBtn?.addEventListener('click', workflow.review);
-  els.directFinalizeReportBtn?.addEventListener('click', workflow.finalizeDirect);
-  structuredEls.printPrescriptionPdfBtn?.addEventListener('click', workflow.finalizeDirect);
-  structuredEls.printPhysioReportPdfBtn?.addEventListener('click', workflow.finalizeDirect);
-  els.docQueueOutboxBtn?.addEventListener('click', async () => {
-    const study = state.studiesMap.get(String(state.selectedStudyId));
-    if (!study) return;
-    try {
-      const res = await RIS.queueApprovedPdfToWhatsAppOutbox(study, { recipient: 'patient' });
-      if (res) RIS.showToast(res.duplicate ? 'التقرير موجود مسبقاً في صندوق واتساب.' : 'تمت إضافة ملف PDF النهائي لصندوق واتساب المؤجل.', 'success');
-    } catch (err) {
-      RIS.showToast(err.message || 'تعذر الإضافة لصندوق واتساب.', 'error');
-    }
-  });
-
-  // ─── Worklist Filters & Selection ───────────────────────────────────────
-
-  els.worklistContainer?.addEventListener('click', (e) => {
-    const item = e.target.closest('button[data-study-id]');
-    if (!item) return;
-    selectStudy(item.dataset.studyId);
-  });
-
-  if (window.RISDoctorWorkflow && typeof window.RISDoctorWorkflow.bindDateFilterToolbar === 'function') {
-    window.RISDoctorWorkflow.bindDateFilterToolbar({
-      root: document,
-      initialFilter: state.docDateFilter,
-      onChange: ({ dateFilter, customDate }) => {
-        state.docDateFilter = dateFilter;
-        state.docCustomDate = customDate;
-        loadStudies(true);
-      }
-    });
-  }
-
-  document.querySelectorAll('.doc-mod-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.docModalityFilter = btn.dataset.docMod;
-      document.querySelectorAll('.doc-mod-btn').forEach((b) => {
-        const active = b.dataset.docMod === state.docModalityFilter;
-        b.className = active
-          ? 'doc-mod-btn py-1 text-[11px] font-bold rounded-lg bg-teal-600 text-white'
-          : 'doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white';
-      });
-      renderWorklist();
-      loadStudies(true);
-    });
-  });
-
-  els.docStatusFilter?.addEventListener('change', () => {
-    state.docStatusFilter = els.docStatusFilter.value;
-    loadStudies(true);
-  });
-
-  els.topRefreshBtn?.addEventListener('click', () => {
-    loadStudies();
-    RIS.showToast('تم تحديث قائمة الحالات', 'info', 1800);
-  });
+  // ─── Worklist Filters & Selection (Modular DoctorWorklist) ──────────────
+  worklistModule.bindEvents();
 
   // ─── Side Images Gallery Upload & Lightbox ──────────────────────────────
 

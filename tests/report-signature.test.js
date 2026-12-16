@@ -23,7 +23,7 @@ test('typed signature binds the review PDF, final name and audit actor independe
   const doctor = await login('doctor');
   const study = (await call('/api/studies', { cookie: admin, method: 'POST', expected: 201,
     body: { full_name: 'Signature test patient', modality: 'CT', study_name: 'CT', price: 0, paid_amount: 0 } })).data;
-  const route = `/api/studies/${study.id}`, name = 'د. أحمد محمد', report = '<p>Signature layout test.</p>';
+  const route = `/api/studies/${study.id}`, name = 'د. أحمد محمد', report = '<p>Signature layout test.</p><p>Conclusion: Normal.</p>';
   const draft = (await call(route + '/report', { cookie: doctor, method: 'PUT',
     body: { status: 'in_progress', report_text: report, signature_name: name } })).data;
   assert.equal(draft.signed_by_name, name);

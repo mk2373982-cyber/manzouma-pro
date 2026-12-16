@@ -22,7 +22,7 @@ test('Word round trip, unified sign-off and recipient delivery are revision-boun
       modality:'CT', study_name:'CT head', price:0, paid_amount:0}})).data;
   await call(`/api/studies/${study.id}/send-to-doctor`, {cookie:reception, method:'POST', body:{assigned_doctor_id:doctorId}});
   const tpl = (await call('/api/templates', {cookie:doctor, method:'POST', expected:201,
-    body:{title:'CT head', modality:'CT', template_body:'<p><strong>Findings</strong> distinctive result</p><table><tr><td>One</td><td>Two</td></tr></table>'}})).data;
+    body:{title:'CT head', modality:'CT', template_body:'<p><strong>Findings</strong> distinctive result</p><p><strong>Conclusion:</strong> Normal CT head.</p><table><tr><td>One</td><td>Two</td></tr></table>'}})).data;
   const template = await fetch(`${base}/api/studies/${study.id}/word-template`, {method:'POST',
     headers:{cookie:doctor, 'content-type':'application/json'}, body:JSON.stringify({template_id:tpl.id})});
   assert.equal(template.status, 200);
@@ -106,7 +106,7 @@ test('invalid Word and unmergeable attachments do not commit approval', {timeout
   const invalidPdf=new FormData(); invalidPdf.append('images',new Blob(['%PDF-not-valid'],{type:'application/pdf'}),'bad.pdf');
   response=await fetch(`${base}/api/studies/${study.id}/images`,{method:'POST',headers:{cookie:admin},body:invalidPdf});
   assert.equal(response.status,201);
-  await call(`/api/studies/${study.id}/report`,{cookie:admin,method:'PUT',expected:500,body:{status:'completed',report_text:'<p>test</p>'}});
+  await call(`/api/studies/${study.id}/report`,{cookie:admin,method:'PUT',expected:500,body:{status:'completed',report_text:'<p>Findings: test</p><p>Conclusion: Normal.</p>'}});
   const after=(await call(`/api/studies/${study.id}`,{cookie:admin})).data;
   assert.equal(after.status,'waiting'); assert.equal(after.signed_at,null); assert.equal(after.comprehensive_pdf_url,null);
 });
@@ -159,7 +159,7 @@ test('concurrent final approvals produce one immutable artifact', {timeout:60000
   const study=(await call('/api/studies',{cookie:admin,method:'POST',expected:201,
     body:{full_name:'Concurrent sign',modality:'CT',study_name:'CT',price:0,paid_amount:0}})).data;
   const send = text => fetch(`${base}/api/studies/${study.id}/report`,{method:'PUT',headers:{cookie:admin,'content-type':'application/json'},
-    body:JSON.stringify({status:'completed',report_text:`<p>${text}</p>`})});
+    body:JSON.stringify({status:'completed',report_text:`<p>${text}</p><p>Conclusion: Normal.</p>`})});
   const responses = await Promise.all([send('one'),send('two')]);
   assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
   const final=(await call(`/api/studies/${study.id}`,{cookie:admin})).data;

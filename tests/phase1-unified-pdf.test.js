@@ -52,7 +52,7 @@ test('Phase 1: finalizing report saves server PDF as single source of truth, lin
     expected: 200,
     body: {
       status: 'final',
-      report_text: '<p>Normal chest CT examination with clear lung fields.</p>',
+      report_text: '<p>Normal chest CT examination with clear lung fields.</p><p>Conclusion: Normal chest CT.</p>',
       signature_name: 'د. أحمد سامي',
       auto_queue_whatsapp: true
     }
@@ -149,7 +149,7 @@ test('Phase 1: approved-print viewer queues server PDF to WhatsApp outbox with C
     expected: 200,
     body: {
       status: 'completed',
-      report_text: '<p>Unremarkable brain MRI.</p>',
+      report_text: '<p>Unremarkable brain MRI.</p><p>Conclusion: Normal brain MRI.</p>',
       signature_name: 'Dr. Admin'
     }
   })).data;

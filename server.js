@@ -35,7 +35,7 @@ const { registerPatientRoutes } = require('./modules/patients');
 const registerReceptionRoutes = require('./routes/reception');
 const registerStudyRoutes = require('./routes/studies');
 const registerReportRoutes = require('./routes/reports');
-const registerFinanceRoutes = require('./routes/finance');
+const { registerFinanceRoutes, registerBillingEventListeners } = require('./modules/billing');
 const { createRotatingErrorLogger, createRotatingEventLogger, readLogTail } = require('./lib/error-logger');
 const { spawn: spawnChildProcess } = require('child_process');
 const recordPermissions = require('./lib/patient-record-permissions');
@@ -54,6 +54,7 @@ try { APP_VERSION = String(require('./package.json').version || APP_VERSION); } 
 
 const pacsService = createOrthancPacsService();
 registerPacsEventListeners({ eventBus: domainEventBus, pacsService, db });
+registerBillingEventListeners({ eventBus: domainEventBus, broadcastEvent: (type, payload) => broadcastEvent(type, payload) });
 const runtimePaths = ensureRuntimeDirectories(resolveRuntimePaths());
 const errorLogger = createRotatingErrorLogger({ logsDir: runtimePaths.logsDir });
 // Operational diagnostics: startup/shutdown, backups, storage migrations and

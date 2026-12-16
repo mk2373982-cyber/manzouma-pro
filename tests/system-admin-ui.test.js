@@ -84,9 +84,10 @@ function backupPayload(file) {
 
 test('the admin page wires a real system tab with controls and the admin script', () => {
   const admin = read('public', 'admin.html');
+  const adminApp = read('public', 'js', 'admin-app.js');
   assert.match(admin, /data-admin-tab="system"[^>]*aria-controls="adminTabSystem"/);
   assert.match(admin, /<section id="adminTabSystem"/);
-  assert.match(admin, /system:'adminTabSystem'/);
+  assert.match(adminApp, /system:'adminTabSystem'/);
   assert.match(admin, /<script src="system-admin\.js"><\/script>/);
   for (const id of ADMIN_IDS) assert.match(admin, new RegExp(`id="${id}"`), `missing control #${id}`);
   assert.match(read('public', 'login.html'), /href="\/connect\.html"/);
@@ -206,7 +207,7 @@ test('system-admin.js blocks restart/stop and storage migration without explicit
 });
 
 test('reception share links use the HTTPS proxy or a confirmed listening LAN address only', () => {
-  const page = read('public', 'index.html');
+  const page = read('public', 'js', 'index-app.js');
   const start = page.indexOf('async function detectNetworkOrigin()');
   const end = page.indexOf('// ─── Real-Time Server-Sent Events Sync', start);
   assert.ok(start >= 0 && end > start, 'network-origin detection remains present');
