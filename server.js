@@ -21,7 +21,8 @@ const { parseNonNegativeNumber, parsePositiveId, isValidDateString, getTodayDate
 const registerWorklistRoutes = require('./routes/worklist');
 const { createWordAddinRouter } = require('./routes/word-addin');
 const { studyInstanceUidFor, isValidDicomUid, mapDicomModalityToApp } = require('./lib/worklist-format');
-const { createOrthancPacsService } = require('./lib/orthanc-pacs');
+const { createOrthancPacsService, registerPacsEventListeners } = require('./modules/pacs');
+const { eventBus: domainEventBus, EVENTS: DOMAIN_EVENTS } = require('./lib/event-bus');
 const { createPacsFolderWatcher } = require('./lib/pacs-folder-watcher');
 const whatsappCloud = require('./lib/whatsapp-cloud');
 const { resolveRuntimePaths, ensureRuntimeDirectories } = require('./lib/runtime-paths');
@@ -30,7 +31,7 @@ const { logNonFatal } = require('./lib/safe-log');
 const registerAuthRoutes = require('./routes/auth');
 const registerAdminRoutes = require('./routes/admin');
 const registerBackupRoutes = require('./routes/backup');
-const registerPatientRoutes = require('./routes/patients');
+const { registerPatientRoutes } = require('./modules/patients');
 const registerReceptionRoutes = require('./routes/reception');
 const registerStudyRoutes = require('./routes/studies');
 const registerReportRoutes = require('./routes/reports');
@@ -52,6 +53,7 @@ let APP_VERSION = '0.0.0';
 try { APP_VERSION = String(require('./package.json').version || APP_VERSION); } catch (_) { /* packaged without package.json */ }
 
 const pacsService = createOrthancPacsService();
+registerPacsEventListeners({ eventBus: domainEventBus, pacsService, db });
 const runtimePaths = ensureRuntimeDirectories(resolveRuntimePaths());
 const errorLogger = createRotatingErrorLogger({ logsDir: runtimePaths.logsDir });
 // Operational diagnostics: startup/shutdown, backups, storage migrations and
@@ -5126,6 +5128,7 @@ async function deleteAuditedAttachment(req, targetPath, studyId, metadata) {
 
 registerStudyRoutes(app, {
   db,
+  eventBus: domainEventBus,
   computeStudyFields,
   recordCancellationRefund,
   deleteAuditedAttachment,
@@ -5186,6 +5189,7 @@ registerStudyRoutes(app, {
 
 registerReportRoutes(app, {
   db,
+  eventBus: domainEventBus,
   requireAuth,
   requireRoles,
   studyMutationLock,
@@ -5470,6 +5474,10 @@ app.post('/api/pacs/webhook', async (req, res) => {
 
     const updated = matchResult.study;
     const enriched = attachStudyFolderMeta(updated);
+    void domainEventBus.safeEmit(DOMAIN_EVENTS.PACS_MATCHED, {
+      study: enriched,
+      match_strategy: matchResult.match_strategy
+    });
     broadcastEvent('pacs:images_ready', {
       study_id: enriched.id,
       accession_number: enriched.accession_number,
@@ -5604,6 +5612,10 @@ app.post('/api/studies/:id/link-pacs', requireRoles('reception', 'admin', 'docto
     });
 
     const enriched = attachStudyFolderMeta(linked);
+    void domainEventBus.safeEmit(DOMAIN_EVENTS.PACS_MATCHED, {
+      study: enriched,
+      match_strategy: 'manual_link'
+    });
     broadcastEvent('pacs:images_ready', {
       study_id: enriched.id,
       accession_number: enriched.accession_number,

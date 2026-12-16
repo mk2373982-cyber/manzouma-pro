@@ -174,8 +174,10 @@ test('reception edit form sends its original balance for instant and approval mo
     return response;
   };
   try {
-    await waitFor(()=>win.document.querySelector(`[data-action="request-change"][data-id="${study.id}"]`));
-    win.document.querySelector(`[data-action="request-change"][data-id="${study.id}"]`).click();
+    await waitFor(()=>win.document.querySelector(`[data-action="open-row-menu"][data-id="${study.id}"]`));
+    win.document.querySelector(`[data-action="open-row-menu"][data-id="${study.id}"]`).click();
+    await waitFor(()=>win.document.querySelector(`[data-action="request-edit"][data-id="${study.id}"]`));
+    win.document.querySelector(`[data-action="request-edit"][data-id="${study.id}"]`).click();
     await call(`/api/studies/${study.id}/edit-details`,{cookie:admin,method:'PUT',body:{paid_amount:50,expected_paid_amount:0}});
     win.document.getElementById('rc_reason').value='stale form';
     win.document.getElementById('rc_manager_pin').value='8391';

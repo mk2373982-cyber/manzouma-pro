@@ -3,7 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
-const { formatDisplayEnglishName } = require('../lib/worklist-format');
+const { formatDisplayEnglishName } = require('../modules/patients/transliteration.service');
+const { eventBus: defaultEventBus, EVENTS } = require('../lib/event-bus');
 
 module.exports = function registerStudyRoutes(app, deps) {
   const {
@@ -21,7 +22,7 @@ module.exports = function registerStudyRoutes(app, deps) {
     resolveStudyMiddleware,
     requireEditableMedia,
     uploadStudyImages,
-    pacsService,
+    eventBus = defaultEventBus,
     cleanText,
     parsePositiveId,
     isValidDateString,
@@ -62,7 +63,6 @@ module.exports = function registerStudyRoutes(app, deps) {
     ALLOWED_PAYMENT_METHODS,
     ALLOWED_IMAGE_EXTS,
     ALLOWED_DOCUMENT_EXTS,
-    RADIOLOGY_MODALITIES,
     STUDY_IMAGE_NAME_RE
   } = deps;
 
@@ -519,49 +519,11 @@ module.exports = function registerStudyRoutes(app, deps) {
       }
       void db.recordSystemClockActivity();
 
-      // Automatic DICOM Modality Worklist (MWL) push to Orthanc PACS for CT, MRI, X-Ray, US
-      // Strictly gated by active facility_mode (radiology or polyclinic only) and non-blocking on failure.
-      const pacsCfg = pacsService.getConfig();
-      const activeMode = String(licenseState.facility_mode || 'radiology').toLowerCase();
-      const pacsModeEligible = activeMode === 'radiology' || activeMode === 'polyclinic';
-      for (const row of visitRows) {
-        if (
-          pacsModeEligible &&
-          licenseState.capabilities.pacs &&
-          RADIOLOGY_MODALITIES.includes(row.modality) &&
-          (pacsCfg.orthancUrl || pacsCfg.mwlDir)
-        ) {
-          try {
-            const settings = await db.getCenterSettings();
-            const mwlResult = await pacsService.pushModalityWorklist(row, settings);
-            if (mwlResult.pushed) {
-              await db.run(
-                `UPDATE studies SET pacs_status = 'mwl_pushed', worklist_sync_status = 'synced', mwl_pushed_at = CURRENT_TIMESTAMP WHERE id = ?`,
-                [row.id]
-              );
-              row.pacs_status = 'mwl_pushed';
-              row.worklist_sync_status = 'synced';
-            } else {
-              await db.run(
-                `UPDATE studies SET pacs_status = 'mwl_failed', worklist_sync_status = 'pending', worklist_retry_count = 0 WHERE id = ?`,
-                [row.id]
-              );
-              row.pacs_status = 'mwl_failed';
-              row.worklist_sync_status = 'pending';
-            }
-          } catch (mwlErr) {
-            console.warn(`Automatic MWL push queued for retry for study #${row.id}:`, mwlErr.message);
-            await db.run(
-              `UPDATE studies SET pacs_status = 'mwl_failed', worklist_sync_status = 'pending', worklist_retry_count = 0 WHERE id = ?`,
-              [row.id]
-            ).catch(() => {});
-            row.pacs_status = 'mwl_failed';
-            row.worklist_sync_status = 'pending';
-          }
-        } else {
-          row.worklist_sync_status = 'not_applicable';
-        }
-      }
+      // Notify decoupled listeners (e.g. PACS module for DICOM MWL push in radiology/polyclinic modes)
+      await eventBus.safeEmit(EVENTS.STUDY_CREATED, {
+        studies: visitRows,
+        licenseState
+      });
 
       const enrichedVisitItems = visitRows.map((row) => attachStudyFolderMeta(row));
       const enriched = enrichedVisitItems[0];
@@ -1157,9 +1119,7 @@ module.exports = function registerStudyRoutes(app, deps) {
          LEFT JOIN contracted_entities ce ON ce.id = s.contracted_entity_id
          WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
-      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
-        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
-      }
+      void eventBus.safeEmit(EVENTS.STUDY_UPDATED, { study: enriched, removeWorklist: true });
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       res.json({ message: 'تم تعديل بيانات الفحص بنجاح.', study: enriched });
     } catch (err) {
@@ -1207,9 +1167,7 @@ module.exports = function registerStudyRoutes(app, deps) {
          FROM studies s INNER JOIN patients p ON p.id = s.patient_id
          LEFT JOIN users doc ON doc.id = s.assigned_doctor_id WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
-      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
-        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
-      }
+      void eventBus.safeEmit(EVENTS.STUDY_CANCELLED, { study: enriched });
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       if (refund_amount > 0) broadcastEvent('finance:updated', { kind: 'refund', study_id: id });
       res.json({ message: 'تم إلغاء الفحص بنجاح.', study: enriched });
@@ -1254,9 +1212,7 @@ module.exports = function registerStudyRoutes(app, deps) {
          FROM studies s INNER JOIN patients p ON p.id = s.patient_id
          LEFT JOIN users doc ON doc.id = s.assigned_doctor_id WHERE s.id = ?`, [id]);
       const enriched = attachStudyFolderMeta(full);
-      if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
-        void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
-      }
+      void eventBus.safeEmit(EVENTS.STUDY_UPDATED, { study: enriched, removeWorklist: true });
       broadcastEvent('study:updated', { study_id: enriched.id, status: enriched.status, accession_number: enriched.accession_number, full_name: enriched.full_name, modality: enriched.modality, study_name: enriched.study_name });
       res.json({ message: 'تم تأجيل الفحص بنجاح.', study: enriched });
     } catch (err) {

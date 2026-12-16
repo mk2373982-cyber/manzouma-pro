@@ -1,6 +1,9 @@
 'use strict';
 
-const { formatDisplayEnglishName, formatDicomPatientName } = require('../lib/worklist-format');
+const {
+  formatDisplayEnglishName,
+  getTransliterationSuggestion
+} = require('../modules/patients/transliteration.service');
 
 module.exports = function registerPatientRoutes(app, {
   db,
@@ -263,10 +266,8 @@ module.exports = function registerPatientRoutes(app, {
       if (!rawName) {
         return res.json({ english_name: '', dicom_name: '' });
       }
-      const overridesMap = await db.getTransliterationOverridesMap();
-      const english_name = formatDisplayEnglishName(rawName, overridesMap);
-      const dicom_name = formatDicomPatientName(english_name || rawName, overridesMap);
-      res.json({ english_name, dicom_name });
+      const suggestion = await getTransliterationSuggestion(rawName, db);
+      res.json(suggestion);
     } catch (err) {
       console.error('GET /api/patients/transliterate error:', err);
       res.status(500).json({ error: 'تعذر تحويل الاسم إلى الإنجليزية.' });

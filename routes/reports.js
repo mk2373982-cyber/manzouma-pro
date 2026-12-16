@@ -4,6 +4,7 @@ const fs = require('fs');
 const express = require('express');
 const multer = require('multer');
 const { evaluateClinicalGuard } = require('../lib/clinical-guard');
+const { eventBus: defaultEventBus, EVENTS } = require('../lib/event-bus');
 
 module.exports = function registerReportRoutes(app, deps) {
   const {
@@ -48,7 +49,7 @@ module.exports = function registerReportRoutes(app, deps) {
     denyRecordPermissionInline,
     sanitizeTemplate,
     sanitizeStructuredTemplateJson,
-    pacsService,
+    eventBus = defaultEventBus,
     ALLOWED_MODALITIES
   } = deps;
 
@@ -192,9 +193,7 @@ module.exports = function registerReportRoutes(app, deps) {
       }
 
       if (targetStatus === 'completed') {
-        if (pacsService && typeof pacsService.removeModalityWorklistFile === 'function') {
-          void pacsService.removeModalityWorklistFile(enriched).catch(() => {});
-        }
+        void eventBus.safeEmit(EVENTS.REPORT_APPROVED, { study: enriched });
         broadcastEvent('study:report_completed', {
           study_id: enriched.id,
           accession_number: enriched.accession_number,
