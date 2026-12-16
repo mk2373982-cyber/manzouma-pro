@@ -858,19 +858,26 @@
     const docs = state.selectedStudyDocuments;
     els.docDocumentsWrap.classList.toggle('hidden', !docs.length);
     els.docDocumentsCount.textContent = String(docs.length);
-    els.docDocumentsList.innerHTML = docs.map((d) => `
+    els.docDocumentsList.innerHTML = docs.map((d) => {
+      const displayName = d.display_name || d.filename;
+      const extLabel = /\.docx?$/i.test(displayName) ? 'DOC' : 'PDF';
+      const downloadUrl = d.url.includes('?') ? `${d.url}&download=1` : `${d.url}?download=1`;
+      return `
       <div class="pdf-card">
-        <div class="pdf-card-icon" aria-hidden="true">PDF</div>
+        <div class="pdf-card-icon" aria-hidden="true">${extLabel}</div>
         <div class="pdf-card-body">
-          <div class="pdf-card-name" dir="auto" title="${RIS.escapeHtml(d.display_name || d.filename)}">${RIS.escapeHtml(d.display_name || d.filename)}</div>
+          <div class="pdf-card-name" dir="auto" title="${RIS.escapeHtml(displayName)}">${RIS.escapeHtml(displayName)}</div>
           <div class="pdf-card-meta">${RIS.escapeHtml(formatFileSize(d.size))}${d.uploaded_at ? ` · ${RIS.escapeHtml(RIS.formatDateEn(d.uploaded_at))}` : ''}</div>
         </div>
-        <div class="pdf-card-actions">
-          <a href="${RIS.escapeHtml(d.url)}" target="_blank" rel="noopener" class="pdf-card-open">فتح / معاينة</a>
+        <div class="pdf-card-actions flex flex-wrap items-center gap-1">
+          <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">معاينة</button>
+          <a href="${RIS.escapeHtml(downloadUrl)}" download="${RIS.escapeHtml(displayName)}" class="pdf-card-open">تحميل</a>
+          <button type="button" data-doc-share="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">مشاركة</button>
           <button type="button" data-doc-pdf-del="${RIS.escapeHtml(d.filename)}" class="pdf-card-del" title="حذف الملف">حذف</button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
     updateSidePanelBadge();
   }
 
@@ -2796,7 +2803,33 @@
 
   // ─── Attached PDF documents: delete ─────────────────────────────────────
 
+  document.getElementById('docChooseFilesBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    els.docImageFileInput?.click();
+  });
+  const docCameraInput = document.getElementById('docCameraInput');
+  document.getElementById('docCameraBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    docCameraInput?.click();
+  });
+  docCameraInput?.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files.length) {
+      handleDocImageUpload(e.target.files);
+      e.target.value = '';
+    }
+  });
+
   els.docDocumentsList?.addEventListener('click', async (e) => {
+    const previewBtn = e.target.closest('button[data-doc-preview]');
+    if (previewBtn) {
+      RIS.openDocumentPreviewModal(previewBtn.dataset.docPreview, previewBtn.dataset.docName || 'document');
+      return;
+    }
+    const shareBtn = e.target.closest('button[data-doc-share]');
+    if (shareBtn) {
+      void RIS.shareOrDownloadAttachment(shareBtn.dataset.docShare, shareBtn.dataset.docName || 'document');
+      return;
+    }
     const delBtn = e.target.closest('button[data-doc-pdf-del]');
     if (!delBtn || !state.selectedStudyId) return;
     const filename = delBtn.dataset.docPdfDel, studyId = state.selectedStudyId;

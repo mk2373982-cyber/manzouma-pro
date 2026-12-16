@@ -631,27 +631,32 @@
             </button>
             <span id="docFolderPathLabel" class="hidden" dir="ltr"></span>
           </div>
-          <input type="file" id="docImageFileInput" accept="image/jpeg,image/png,image/*,.pdf,application/pdf" multiple class="hidden">
+          <input type="file" id="docImageFileInput" accept="image/*,.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="hidden">
+          <input type="file" id="docCameraInput" accept="image/*" capture="environment" class="hidden">
         </div>
 
         <div class="flex-1 overflow-y-auto p-3 space-y-3 ris-scroll">
           <!-- Empty state when no study is selected -->
           <div id="sideGalleryNoStudy" class="py-12 px-4 text-center border border-dashed border-slate-200 rounded-xl">
             <div class="doc-text-primary text-xs font-bold text-slate-600">لم يتم اختيار حالة بعد</div>
-            <div class="doc-text-muted text-[11px] text-slate-400 mt-1">عند اختيار أي مريض أو إدخال رقم الحالة (ID) ستظهر صوره وفحوصاته السابقة تلقائياً</div>
+            <div class="doc-text-muted text-[11px] text-slate-400 mt-1">عند اختيار أي مريض أو إدخال رقم الحالة (ID) ستظهر مرفقاته وسجلاته السابقة تلقائياً</div>
           </div>
 
           <!-- Tab 1: Active Study Dropzone + Progress + Vertical Image Gallery -->
           <div id="sideGalleryActiveWrap" class="hidden space-y-3">
-            <!-- Compact Drag & Drop Zone -->
-            <div id="docDropzone" class="dropzone-atelier p-3.5 text-center cursor-pointer select-none">
-              <div class="w-8 h-8 mx-auto mb-1.5 rounded-xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center">
+            <!-- Compact Drag & Drop Zone + Mobile Camera -->
+            <div id="docDropzone" class="dropzone-atelier p-3.5 text-center cursor-pointer select-none space-y-2">
+              <div class="w-8 h-8 mx-auto rounded-xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
                 </svg>
               </div>
-              <div class="doc-text-primary text-xs font-bold text-[#0f3b68]">اسحب صور الفحص أو ملفات PDF هنا</div>
-              <div class="doc-text-muted text-[10.5px] text-slate-500 mt-0.5">تُضاف الصور وملفات PDF كمرفقات مدمجة في ملف الحالة</div>
+              <div class="doc-text-primary text-xs font-bold text-[#0f3b68]">اسحب الملفات هنا أو الصق (Ctrl+V)</div>
+              <div class="doc-text-muted text-[10.5px] text-slate-500">صور، PDF، وملفات Word (حتى 25MB)</div>
+              <div class="flex items-center justify-center gap-1.5 pt-1">
+                <button type="button" id="docCameraBtn" class="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold transition-colors">📷 كاميرا</button>
+                <button type="button" id="docChooseFilesBtn" class="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-[11px] font-bold transition-colors">📁 ملفات</button>
+              </div>
             </div>
 
             <!-- Unified Case PDF: visible once finalized -->

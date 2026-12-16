@@ -1717,19 +1717,26 @@
     const docs = state.activeFolderDocuments;
     els.folderDocumentsWrap.classList.toggle('hidden', !docs.length);
     els.folderDocumentsCount.textContent = String(docs.length);
-    els.folderDocumentsList.innerHTML = docs.map((d) => `
+    els.folderDocumentsList.innerHTML = docs.map((d) => {
+      const displayName = d.display_name || d.filename;
+      const extLabel = /\.docx?$/i.test(displayName) ? 'DOC' : 'PDF';
+      const downloadUrl = d.url.includes('?') ? `${d.url}&download=1` : `${d.url}?download=1`;
+      return `
       <div class="pdf-card">
-        <div class="pdf-card-icon" aria-hidden="true">PDF</div>
+        <div class="pdf-card-icon" aria-hidden="true">${extLabel}</div>
         <div class="pdf-card-body">
-          <div class="pdf-card-name" dir="auto" title="${RIS.escapeHtml(d.display_name || d.filename)}">${RIS.escapeHtml(d.display_name || d.filename)}</div>
+          <div class="pdf-card-name" dir="auto" title="${RIS.escapeHtml(displayName)}">${RIS.escapeHtml(displayName)}</div>
           <div class="pdf-card-meta">${RIS.escapeHtml(RIS.formatFileSize(d.size))}${d.uploaded_at ? ` · ${RIS.escapeHtml(RIS.formatDateTime(d.uploaded_at))}` : ''}</div>
         </div>
-        <div class="pdf-card-actions">
-          <a href="${RIS.escapeHtml(d.url)}" target="_blank" rel="noopener" class="pdf-card-open">فتح / معاينة</a>
+        <div class="pdf-card-actions flex flex-wrap items-center gap-1">
+          <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">معاينة</button>
+          <a href="${RIS.escapeHtml(downloadUrl)}" download="${RIS.escapeHtml(displayName)}" class="pdf-card-open">تحميل</a>
+          <button type="button" data-doc-share="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">مشاركة</button>
           <button type="button" data-img-delete="${RIS.escapeHtml(d.filename)}" data-kind="pdf" class="pdf-card-del">حذف</button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderFolderImages(images, documents, imagesPurgedFlag = undefined) {
@@ -2351,18 +2358,24 @@
 
   async function handleFolderFileUpload(fileList) {
     const studyId = state.activeFolderStudyId;
-    if (!studyId || !fileList || !fileList.length) return;
+    const filesSnapshot = Array.from(fileList || []).filter((f) => f && f.size > 0);
+    if (!studyId || !filesSnapshot.length) return;
+
+    const existingRetry = document.getElementById('folderUploadRetryWrap');
+    if (existingRetry) existingRetry.remove();
 
     els.folderUploadProgressWrap.classList.remove('hidden');
     els.folderUploadProgressBar.style.width = '0%';
     els.folderUploadProgressPct.textContent = '0%';
-    els.folderUploadProgressLabel.textContent = `جاري رفع ${fileList.length} ملف (صور / PDF) إلى مجلد الحالة...`;
+    els.folderUploadProgressLabel.textContent = `جاري تجهيز ورفع ${filesSnapshot.length} ملف إلى مجلد الحالة...`;
 
+    let succeeded = false;
     try {
-      const result = await RIS.uploadStudyImagesWithProgress(studyId, fileList, (pct) => {
+      const result = await RIS.uploadStudyImagesWithProgress(studyId, filesSnapshot, (pct) => {
         els.folderUploadProgressBar.style.width = `${pct}%`;
         els.folderUploadProgressPct.textContent = `${pct}%`;
       });
+      succeeded = true;
       renderFolderImages(result.images || [], Array.isArray(result.documents) ? result.documents : undefined);
       RIS.showToast(
         result.message || `تم رفع ${(result.uploaded || []).length} ملف وحفظه في ملف الحالة`,
@@ -2371,17 +2384,62 @@
       );
       await loadStudies(true);
     } catch (err) {
-      RIS.showToast(err.message, 'error');
+      const errMsg = (err && err.message) || 'تعذر رفع الملفات. تأكد من الاتصال.';
+      RIS.showToast(errMsg, 'error');
+      const retryWrap = document.createElement('div');
+      retryWrap.id = 'folderUploadRetryWrap';
+      retryWrap.className = 'flex items-center justify-between gap-2 rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800';
+      retryWrap.innerHTML = `<span class="truncate">${RIS.escapeHtml(errMsg)}</span><button type="button" class="shrink-0 min-h-[36px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">إعادة المحاولة</button>`;
+      retryWrap.querySelector('button')?.addEventListener('click', () => {
+        void handleFolderFileUpload(filesSnapshot);
+      });
+      els.folderUploadProgressWrap.appendChild(retryWrap);
     } finally {
       els.folderFileInput.value = '';
-      setTimeout(() => {
-        els.folderUploadProgressWrap.classList.add('hidden');
-      }, 900);
+      if (succeeded) {
+        setTimeout(() => {
+          els.folderUploadProgressWrap.classList.add('hidden');
+        }, 900);
+      }
     }
   }
 
   els.folderPickFilesBtn?.addEventListener('click', () => els.folderFileInput.click());
-  els.folderDropzone?.addEventListener('click', () => els.folderFileInput.click());
+  document.getElementById('folderChooseFilesBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    els.folderFileInput?.click();
+  });
+  const folderCameraInput = document.getElementById('folderCameraInput');
+  document.getElementById('folderCameraBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    folderCameraInput?.click();
+  });
+  folderCameraInput?.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files.length) {
+      handleFolderFileUpload(e.target.files);
+      e.target.value = '';
+    }
+  });
+  els.folderDropzone?.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    els.folderFileInput.click();
+  });
+  document.addEventListener('paste', (e) => {
+    if (!state.activeFolderStudyId || els.studyFolderModal?.classList.contains('hidden')) return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items || !items.length) return;
+    const pastedFiles = [];
+    for (const item of items) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) pastedFiles.push(f);
+      }
+    }
+    if (pastedFiles.length) {
+      e.preventDefault();
+      handleFolderFileUpload(pastedFiles);
+    }
+  });
   els.folderFileInput?.addEventListener('change', (e) => {
     if (e.target.files && e.target.files.length) {
       handleFolderFileUpload(e.target.files);
@@ -2412,6 +2470,16 @@
   });
 
   async function handleFolderGalleryClick(e) {
+    const previewBtn = e.target.closest('button[data-doc-preview]');
+    if (previewBtn) {
+      RIS.openDocumentPreviewModal(previewBtn.dataset.docPreview, previewBtn.dataset.docName || 'document');
+      return;
+    }
+    const shareBtn = e.target.closest('button[data-doc-share]');
+    if (shareBtn) {
+      void RIS.shareOrDownloadAttachment(shareBtn.dataset.docShare, shareBtn.dataset.docName || 'document');
+      return;
+    }
     const openBtn = e.target.closest('button[data-img-open]');
     if (openBtn) {
       const idx = Number(openBtn.dataset.imgOpen) || 0;

@@ -2092,18 +2092,75 @@
     requestAnimationFrame(() => overlay.classList.remove('hidden'));
   }
 
-  // ─── Multi-Image Upload with Real Progress Bar (XHR) ───────────────────────
+  // ─── Client-Side Image Compression (Mobile Camera Speedup, Max 2000px) ─────
+
+  async function compressImageFileForUpload(file, { maxDimension = 2000, quality = 0.85 } = {}) {
+    if (!file || typeof document === 'undefined' || typeof window === 'undefined') return file;
+    const type = String(file.type || '').toLowerCase();
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(type)) return file;
+    // Skip already-compact files (< 600 KB) to avoid unnecessary re-encoding.
+    if (file.size < 600 * 1024) return file;
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return file;
+
+    return new Promise((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+          const w = img.naturalWidth || img.width || 0;
+          const h = img.naturalHeight || img.height || 0;
+          if (!w || !h) return resolve(file);
+          const scale = Math.min(1, maxDimension / Math.max(w, h));
+          const targetW = Math.max(1, Math.round(w * scale));
+          const targetH = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext && canvas.getContext('2d');
+          if (!ctx) return resolve(file);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const outMime = type === 'image/png' ? 'image/jpeg' : type;
+          canvas.toBlob((blob) => {
+            if (!blob || blob.size >= file.size) return resolve(file);
+            const baseName = String(file.name || 'camera.jpg').replace(/\.[^.]+$/, '');
+            const ext = outMime === 'image/webp' ? '.webp' : '.jpg';
+            try {
+              const compressed = new File([blob], `${baseName}${ext}`, { type: outMime, lastModified: Date.now() });
+              resolve(compressed);
+            } catch (_) {
+              resolve(file);
+            }
+          }, outMime, quality);
+        } catch (_) {
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        try { URL.revokeObjectURL(objectUrl); } catch (_) { /* ignore */ }
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  // ─── Multi-File Upload with Real Progress Bar (XHR + Auto Compression) ─────
 
   async function uploadStudyImagesWithProgress(studyId, fileList, onProgress) {
     const token = await ensureCsrfToken();
-    return new Promise((resolve, reject) => {
-      const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
-      if (!files.length) {
-        return reject(new Error('لم يتم اختيار أي صور للرفع.'));
-      }
+    const rawFiles = Array.from(fileList || []).filter((f) => f && f.size > 0);
+    if (!rawFiles.length) {
+      throw new Error('لم يتم اختيار أي ملفات أو صور للرفع.');
+    }
 
+    const preparedFiles = [];
+    for (const f of rawFiles) {
+      preparedFiles.push(await compressImageFileForUpload(f));
+    }
+
+    return new Promise((resolve, reject) => {
       const formData = new FormData();
-      for (const file of files) {
+      for (const file of preparedFiles) {
         formData.append('images', file);
       }
 
@@ -2123,21 +2180,99 @@
         let data = {};
         try {
           data = JSON.parse(xhr.responseText || '{}');
-        } catch (_) {}
+        } catch (_) { /* ignore */ }
         if (xhr.status >= 200 && xhr.status < 300) {
           if (typeof onProgress === 'function') onProgress(100, 1, 1);
           resolve(data);
         } else {
-          reject(new Error(data.error || `فشل رفع الصور (${xhr.status})`));
+          reject(new Error(data.error || `فشل رفع الملفات (${xhr.status})`));
         }
       };
 
       xhr.onerror = () => {
-        reject(new Error('تعذر رفع الصور. تأكد من الاتصال بالخادم المحلي.'));
+        reject(new Error('تعذر رفع الملفات. تأكد من الاتصال بالخادم المحلي.'));
       };
 
       xhr.send(formData);
     });
+  }
+
+  async function shareOrDownloadAttachment(url, filename = 'attachment') {
+    if (!url) return;
+    const downloadUrl = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
+    const canTryWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+    if (canTryWebShare) {
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        if (res.ok) {
+          const blob = await res.blob();
+          const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+          if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: filename });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function openDocumentPreviewModal(docUrl, displayName = 'document.pdf') {
+    if (!docUrl || typeof document === 'undefined') return;
+    const existing = document.getElementById('risDocPreviewModal');
+    if (existing) existing.remove();
+
+    const downloadUrl = docUrl.includes('?') ? `${docUrl}&download=1` : `${docUrl}?download=1`;
+    const isPdf = /\.pdf($|\?)/i.test(displayName) || /\.pdf($|\?)/i.test(docUrl);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'risDocPreviewModal';
+    overlay.className = 'fixed inset-0 z-[65] bg-[#040912]/90 backdrop-blur-md flex flex-col';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10 text-white" dir="rtl">
+        <div class="min-w-0 flex-1">
+          <div class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(displayName)}</div>
+          <div class="text-[11px] text-slate-400">معاينة فورية داخل المتصفح</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" data-doc-share class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white transition-colors">مشاركة</button>
+          <a href="${escapeHtml(downloadUrl)}" download="${escapeHtml(displayName)}" class="min-h-[44px] sm:min-h-0 inline-flex items-center px-3 py-2 sm:py-1.5 text-xs font-semibold bg-teal-700 hover:bg-teal-600 rounded-lg text-white transition-colors">تحميل</a>
+          <button type="button" data-doc-close class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-bold bg-white text-slate-900 hover:bg-slate-200 rounded-lg transition-colors">إغلاق</button>
+        </div>
+      </div>
+      <div class="flex-1 bg-slate-900/60 p-2 sm:p-4 overflow-hidden flex items-center justify-center">
+        ${isPdf
+          ? `<iframe src="${escapeHtml(docUrl)}" title="${escapeHtml(displayName)}" class="w-full h-full bg-white rounded-xl border border-white/10 shadow-2xl"></iframe>`
+          : `<div class="bg-white rounded-2xl p-6 max-w-md w-full text-center space-y-3" dir="rtl">
+              <div class="text-sm font-bold text-slate-900">ملف مستند (${escapeHtml(displayName)})</div>
+              <p class="text-xs text-slate-500">المعاينة الفورية متاحة لملفات PDF والصور؛ اضغط تحميل لفتح المستند.</p>
+              <a href="${escapeHtml(downloadUrl)}" download="${escapeHtml(displayName)}" class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white rounded-xl">تحميل الملف الآن</a>
+            </div>`}
+      </div>
+    `;
+
+    const close = () => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    overlay.querySelector('[data-doc-close]')?.addEventListener('click', close);
+    overlay.querySelector('[data-doc-share]')?.addEventListener('click', () => {
+      void shareOrDownloadAttachment(docUrl, displayName);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
   }
 
   // ─── Unified Single-Case PDF Generator (Report Page 1 + Study Images Pages) ─
@@ -3993,10 +4128,11 @@
           <div id="lbFilename" class="text-xs font-mono text-slate-200 truncate"></div>
           <div id="lbMeta" class="text-[11px] text-slate-400 tabular-nums mt-0.5"></div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <a id="lbOriginal" download class="px-3 py-1.5 text-xs font-semibold bg-teal-700 hover:bg-teal-600 rounded-lg text-white transition-colors">تحميل الأصل الكامل</a>
-          <a id="lbDownload" download class="px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg text-white transition-colors">تحميل المعاينة</a>
-          <button type="button" data-lb="close" class="px-3 py-1.5 text-xs font-bold bg-white text-slate-900 hover:bg-slate-200 rounded-lg transition-colors">إغلاق</button>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" id="lbShare" class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white transition-colors">مشاركة</button>
+          <a id="lbOriginal" download class="min-h-[44px] sm:min-h-0 inline-flex items-center px-3 py-2 sm:py-1.5 text-xs font-semibold bg-teal-700 hover:bg-teal-600 rounded-lg text-white transition-colors">تحميل الأصل</a>
+          <a id="lbDownload" download class="min-h-[44px] sm:min-h-0 inline-flex items-center px-3 py-2 sm:py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg text-white transition-colors">تحميل</a>
+          <button type="button" data-lb="close" class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-bold bg-white text-slate-900 hover:bg-slate-200 rounded-lg transition-colors">إغلاق</button>
         </div>
       </div>
 
@@ -4012,6 +4148,7 @@
     const metaEl = overlay.querySelector('#lbMeta');
     const dlEl = overlay.querySelector('#lbDownload');
     const originalEl = overlay.querySelector('#lbOriginal');
+    const shareBtn = overlay.querySelector('#lbShare');
     const prevBtn = overlay.querySelector('[data-lb="prev"]');
     const nextBtn = overlay.querySelector('[data-lb="next"]');
 
@@ -4020,17 +4157,24 @@
       imgEl.src = item.url;
       imgEl.alt = item.filename;
       nameEl.textContent = item.filename;
-      metaEl.textContent = `صورة ${currentIdx + 1} من ${images.length} · معاينة مضغوطة غير تشخيصية · ${formatFileSize(item.size)}${item.original_available ? '' : ' · الأصل غير متوفر'}`;
+      metaEl.textContent = `ملف ${currentIdx + 1} من ${images.length} · ${formatFileSize(item.size)}${item.original_available ? '' : ''}`;
       originalEl.hidden = !item.original_available || !item.original_url;
       if (item.original_available && item.original_url) {
         originalEl.href = item.original_url;
         originalEl.setAttribute('download', item.original_name || 'original');
       } else originalEl.removeAttribute('href');
-      dlEl.href = item.url;
+      const dlUrl = item.url.includes('?') ? `${item.url}&download=1` : `${item.url}?download=1`;
+      dlEl.href = dlUrl;
       dlEl.setAttribute('download', item.filename);
       prevBtn.style.display = images.length > 1 ? 'flex' : 'none';
       nextBtn.style.display = images.length > 1 ? 'flex' : 'none';
     }
+
+    shareBtn?.addEventListener('click', () => {
+      const item = images[currentIdx];
+      if (!item) return;
+      void shareOrDownloadAttachment(item.original_url || item.url, item.original_name || item.filename || 'attachment');
+    });
 
     const close = () => {
       document.removeEventListener('keydown', onKey);
@@ -4486,6 +4630,9 @@
     getPatientArchiveCount,
     openPrintExportModal,
     uploadStudyImagesWithProgress,
+    compressImageFileForUpload,
+    shareOrDownloadAttachment,
+    openDocumentPreviewModal,
     formatWhatsAppPhone,
     buildWhatsAppUrl,
     buildWhatsAppWebUrl,

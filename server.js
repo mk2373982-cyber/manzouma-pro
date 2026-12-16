@@ -260,9 +260,15 @@ const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'
 ]);
-// Study attachments may also be PDF documents (external reports, referrals, scanned CDs...)
-const ALLOWED_DOCUMENT_EXTS = new Set(['.pdf']);
-const ALLOWED_DOCUMENT_MIMES = new Set(['application/pdf', 'application/x-pdf', 'application/octet-stream']);
+// Study attachments may be PDF or Word documents (external reports, referrals, scanned CDs...)
+const ALLOWED_DOCUMENT_EXTS = new Set(['.pdf', '.doc', '.docx']);
+const ALLOWED_DOCUMENT_MIMES = new Set([
+  'application/pdf',
+  'application/x-pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/octet-stream'
+]);
 const ALLOWED_BRANDING_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_BRANDING_MIMES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/webp'
@@ -284,7 +290,7 @@ const uploadStudyImages = multer({
     if (ALLOWED_DOCUMENT_EXTS.has(ext) && ALLOWED_DOCUMENT_MIMES.has(mime)) {
       return cb(null, true);
     }
-    return cb(new Error('يُسمح برفع الصور (JPG, PNG, WEBP, GIF) أو ملفات PDF فقط.'));
+    return cb(new Error('يُسمح برفع الصور (JPG, PNG, WEBP, GIF) أو ملفات PDF و Word (DOC, DOCX) فقط.'));
   }
 });
 
@@ -293,19 +299,37 @@ function isPdfUpload(file) {
   return ALLOWED_DOCUMENT_EXTS.has(ext);
 }
 
-// PDFs are stored byte-for-byte (no re-encoding) after a magic-number check.
+// PDF and Word documents are stored byte-for-byte after a strict magic-number check.
 function savePdfDocument(file, targetDir) {
   const buffer = file && file.buffer;
-  if (!buffer || buffer.length < 8 || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
-    throw new Error('الملف المرفوع ليس ملف PDF صالحاً.');
-  }
   const rawExt = path.extname(file.originalname || '').toLowerCase();
+  if (!buffer || buffer.length < 8) {
+    throw new Error('الملف المرفوع فارغ أو تالف.');
+  }
+  if (rawExt === '.pdf') {
+    if (buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+      throw new Error('الملف المرفوع ليس ملف PDF صالحاً.');
+    }
+  } else if (rawExt === '.docx') {
+    const isZip = buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    if (!isZip) {
+      throw new Error('الملف المرفوع ليس ملف Word (.docx) صالحاً.');
+    }
+  } else if (rawExt === '.doc') {
+    const isOle = buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
+    if (!isOle) {
+      throw new Error('الملف المرفوع ليس ملف Word (.doc) صالحاً.');
+    }
+  } else {
+    throw new Error('صيغة المستند غير مدعومة.');
+  }
+  const safeExt = rawExt || '.pdf';
   const rawStem = path.basename(file.originalname || 'document', rawExt)
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_')
     .replace(/_+/g, '_')
     .slice(0, 50) || 'document';
   const unique = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-  const filename = `${unique}-${rawStem}.pdf`;
+  const filename = `${unique}-${rawStem}${safeExt}`;
   const destPath = path.resolve(targetDir, filename);
   if (!destPath.startsWith(targetDir + path.sep)) {
     throw new Error('مسار حفظ الملف غير آمن.');

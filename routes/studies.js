@@ -1251,7 +1251,13 @@ module.exports = function registerStudyRoutes(app, deps) {
     (req, res, next) => {
       uploadStudyImages.array('images', 30)(req, res, (err) => {
         if (err) {
-          return res.status(400).json({ error: err.message || 'فشل رفع الصور. تأكد من الصيغة والحجم.' });
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({ error: 'حجم أحد الملفات يتجاوز الحد الأقصى المسموح به (25 ميجابايت للملف الواحد).' });
+          }
+          if (err.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({ error: 'الحد الأقصى للرفع في المرة الواحدة هو 30 ملفاً.' });
+          }
+          return res.status(400).json({ error: err.message || 'فشل رفع الملفات. تأكد من الصيغة والحجم.' });
         }
         next();
       });
@@ -1373,19 +1379,34 @@ module.exports = function registerStudyRoutes(app, deps) {
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
-    if (!isDocument && quality === 'original') {
-      res.attachment(files.originalName);
-      res.type(path.extname(files.originalFile));
+    const forceDownload = req.query.download === '1' || req.query.download === 'true';
+    const buildContentDisposition = (mode, name) => {
+      const cleanName = String(name || 'file').replace(/[\r\n"]/g, '_');
+      const asciiName = cleanName.replace(/[^\x20-\x7e]/g, '_') || 'attachment';
+      const utf8Encoded = encodeURIComponent(cleanName);
+      return `${mode}; filename="${asciiName}"; filename*=UTF-8''${utf8Encoded}`;
+    };
+    if (!isDocument && (quality === 'original' || forceDownload)) {
+      const downloadName = files ? files.originalName : rawName;
+      res.setHeader('Content-Disposition', buildContentDisposition('attachment', downloadName));
+      res.type(path.extname(files ? files.originalFile : rawName));
       return res.sendFile(targetPath);
     }
     if (raw && isDocument) {
       // Serve bytes for PDF.js without invoking the browser's inline PDF viewer.
       res.setHeader('Content-Type', 'application/octet-stream');
     } else if (isDocument) {
-      // Open inline in the browser's built-in PDF viewer (new tab) instead of forcing a download.
-      const asciiName = rawName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${asciiName}"`);
+      const displayName = rawName.replace(/^\d+-[0-9a-f]{8}-/, '') || rawName;
+      if (ext === '.pdf') {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', buildContentDisposition(forceDownload ? 'attachment' : 'inline', displayName));
+      } else if (ext === '.docx') {
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        res.setHeader('Content-Disposition', buildContentDisposition('attachment', displayName));
+      } else if (ext === '.doc') {
+        res.setHeader('Content-Type', 'application/msword');
+        res.setHeader('Content-Disposition', buildContentDisposition('attachment', displayName));
+      }
     }
     res.sendFile(targetPath);
   });
