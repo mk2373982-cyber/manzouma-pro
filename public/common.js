@@ -2224,6 +2224,117 @@
     a.remove();
   }
 
+  async function openQrUploadModal({ studyId, patientName = '', onUploaded = null } = {}) {
+    if (!studyId || typeof document === 'undefined') return;
+    const existing = document.getElementById('risQrUploadModal');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'risQrUploadModal';
+    overlay.className = 'fixed inset-0 z-[70] bg-[#040912]/75 backdrop-blur-sm flex items-center justify-center p-4';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="bg-white border border-slate-200 rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden" dir="rtl">
+        <div class="bg-[#0B1F3A] text-white px-5 py-3.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold truncate">رفع مرفقات من الموبايل (QR)</h3>
+            <div class="text-[11px] text-teal-300 truncate">${escapeHtml(patientName || `حالة #${studyId}`)}</div>
+          </div>
+          <button type="button" data-qr-close class="px-2.5 py-1 text-xs font-bold bg-white/15 hover:bg-white/25 rounded-lg text-white">إغلاق</button>
+        </div>
+        <div class="p-5 text-center space-y-3">
+          <div id="risQrImgWrap" class="w-56 h-56 mx-auto rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden">
+            <span class="text-xs text-slate-400">جاري توليد رمز QR آمن...</span>
+          </div>
+          <div id="risQrTimer" class="text-xs font-mono font-bold text-teal-800"></div>
+          <div id="risQrHint" class="text-[11px] text-slate-500 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-xl p-2.5">
+            امسح الرمز بكاميرا الموبايل لرفع الصور أو ملفات PDF مباشرة. تأكد أن الموبايل على نفس شبكة الواي فاي (أو عبر رابط Cloudflare Tunnel عند تفعيله). الرابط يُستخدم لمرة واحدة فقط.
+          </div>
+          <div class="flex items-center justify-center gap-2 pt-1">
+            <button type="button" data-qr-refresh class="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors">توليد رمز جديد</button>
+            <button type="button" data-qr-close class="min-h-[40px] px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors">إغلاق</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    let activeToken = '';
+    let completedUpload = false;
+    let expiresAtMs = 0;
+    let timerId = null;
+    let sseSub = null;
+
+    const imgWrap = overlay.querySelector('#risQrImgWrap');
+    const timerEl = overlay.querySelector('#risQrTimer');
+
+    const cleanup = ({ revoke = true } = {}) => {
+      if (timerId) { clearInterval(timerId); timerId = null; }
+      if (sseSub && typeof sseSub.close === 'function') { sseSub.close(); sseSub = null; }
+      document.removeEventListener('keydown', onKey);
+      if (revoke && activeToken && !completedUpload) {
+        const tok = activeToken;
+        activeToken = '';
+        void apiFetch(`/api/studies/${encodeURIComponent(studyId)}/qr-upload-token/${encodeURIComponent(tok)}`, {
+          method: 'DELETE'
+        }).catch(() => {});
+      }
+      overlay.remove();
+    };
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') cleanup({ revoke: true });
+    };
+    document.addEventListener('keydown', onKey);
+    overlay.querySelectorAll('[data-qr-close]').forEach((b) => b.addEventListener('click', () => cleanup({ revoke: true })));
+
+    async function mintFreshQr() {
+      if (timerId) { clearInterval(timerId); timerId = null; }
+      imgWrap.innerHTML = '<span class="text-xs text-slate-400">جاري توليد رمز QR جديد...</span>';
+      timerEl.textContent = '';
+      try {
+        const data = await apiFetch(`/api/studies/${encodeURIComponent(studyId)}/qr-upload-token`, {
+          method: 'POST',
+          body: {}
+        });
+        activeToken = data.token || '';
+        expiresAtMs = Date.parse(data.expires_at) || (Date.now() + 600000);
+        imgWrap.innerHTML = `<img src="${escapeHtml(data.qr_data_url)}" alt="QR Code" class="w-full h-full object-contain p-2 bg-white">`;
+        const tick = () => {
+          const rem = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
+          const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+          const ss = String(rem % 60).padStart(2, '0');
+          timerEl.textContent = rem > 0 ? `صلاحية الرمز: ${mm}:${ss}` : 'انتهت صلاحية الرمز — اضغط توليد رمز جديد';
+          if (rem <= 0 && timerId) { clearInterval(timerId); timerId = null; }
+        };
+        tick();
+        timerId = setInterval(tick, 1000);
+      } catch (err) {
+        imgWrap.innerHTML = `<span class="text-xs text-rose-600 px-3">${escapeHtml((err && err.message) || 'تعذر توليد رمز QR')}</span>`;
+      }
+    }
+
+    overlay.querySelector('[data-qr-refresh]')?.addEventListener('click', () => { void mintFreshQr(); });
+
+    if (typeof subscribeRealtime === 'function') {
+      sseSub = subscribeRealtime({
+        'study:images_updated': (payload) => {
+          if (payload && String(payload.study_id) === String(studyId) && payload.source === 'mobile_qr') {
+            completedUpload = true;
+            showToast(`تم استلام ${payload.added_count || 1} ملف جديد من الموبايل بنجاح ✓`, 'success', 4000);
+            if (typeof onUploaded === 'function') {
+              try { onUploaded(payload); } catch (_) { /* ignore */ }
+            }
+            cleanup({ revoke: false });
+          }
+        }
+      });
+    }
+
+    await mintFreshQr();
+  }
+
   function openDocumentPreviewModal(docUrl, displayName = 'document.pdf') {
     if (!docUrl || typeof document === 'undefined') return;
     const existing = document.getElementById('risDocPreviewModal');
@@ -4633,6 +4744,7 @@
     compressImageFileForUpload,
     shareOrDownloadAttachment,
     openDocumentPreviewModal,
+    openQrUploadModal,
     formatWhatsAppPhone,
     buildWhatsAppUrl,
     buildWhatsAppWebUrl,

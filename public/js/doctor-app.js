@@ -2807,6 +2807,20 @@
     e.stopPropagation();
     els.docImageFileInput?.click();
   });
+  document.getElementById('docQrUploadBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const studyId = state.selectedStudyId;
+    if (!studyId) return;
+    const study = state.studiesMap.get(String(studyId));
+    void RIS.openQrUploadModal({
+      studyId,
+      patientName: study ? study.full_name : '',
+      onUploaded: () => {
+        void loadSelectedStudyImages(studyId, true);
+        void loadStudies(true);
+      }
+    });
+  });
   const docCameraInput = document.getElementById('docCameraInput');
   document.getElementById('docCameraBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();

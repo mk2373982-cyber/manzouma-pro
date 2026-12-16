@@ -36,6 +36,7 @@ const registerReceptionRoutes = require('./routes/reception');
 const registerStudyRoutes = require('./routes/studies');
 const registerReportRoutes = require('./routes/reports');
 const { registerFinanceRoutes, registerBillingEventListeners } = require('./modules/billing');
+const { createMobileUploadService, registerMobileUploadRoutes } = require('./modules/mobile-upload');
 const { createRotatingErrorLogger, createRotatingEventLogger, readLogTail } = require('./lib/error-logger');
 const { spawn: spawnChildProcess } = require('child_process');
 const recordPermissions = require('./lib/patient-record-permissions');
@@ -53,6 +54,7 @@ let APP_VERSION = '0.0.0';
 try { APP_VERSION = String(require('./package.json').version || APP_VERSION); } catch (_) { /* packaged without package.json */ }
 
 const pacsService = createOrthancPacsService();
+const mobileUploadService = createMobileUploadService();
 registerPacsEventListeners({ eventBus: domainEventBus, pacsService, db });
 registerBillingEventListeners({ eventBus: domainEventBus, broadcastEvent: (type, payload) => broadcastEvent(type, payload) });
 const runtimePaths = ensureRuntimeDirectories(resolveRuntimePaths());
@@ -999,6 +1001,9 @@ function matchingRequestOrigin(req) {
 async function verifySameOriginMutation(req, res, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
   if (/^Bearer\s+wlt_[0-9a-f]{64}$/i.test(String(req.headers.authorization || '').trim())) {
+    return next();
+  }
+  if (/^\/mobile-upload\/[0-9a-f]{48}$/i.test(req.path || '')) {
     return next();
   }
   // Login itself needs origin and a non-simple header to prevent login CSRF.
@@ -5210,6 +5215,23 @@ registerStudyRoutes(app, {
   ALLOWED_DOCUMENT_EXTS,
   RADIOLOGY_MODALITIES,
   STUDY_IMAGE_NAME_RE
+});
+
+registerMobileUploadRoutes(app, {
+  db,
+  mobileUploadService,
+  eventBus: domainEventBus,
+  requireAuth,
+  resolveStudyMiddleware,
+  requireEditableMedia,
+  uploadStudyImages,
+  isPdfUpload,
+  savePdfDocument,
+  saveStudyImage,
+  ensureStudyFolder: ensureStudyUploadDir,
+  listStudyImages,
+  listStudyDocuments,
+  broadcastEvent
 });
 
 registerReportRoutes(app, {
