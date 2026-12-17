@@ -339,6 +339,7 @@ namespace ManzoumaWordHelper
         public void InsertPriorByIndex(int index) { SafeCall("InsertPriorByIndex", () => _owner.InsertPriorByIndex(index)); }
         public void InsertRecordNoteByIndex(int index) { SafeCall("InsertRecordNoteByIndex", () => _owner.InsertRecordNoteByIndex(index)); }
         public void SavePatientNote(string body) { SafeCall("SavePatientNote", () => _owner.SavePatientRecordNote(body)); }
+        public void LogError(string message) { CrashLogger.Log("WebUI", null, message ?? "(empty js error)"); }
     }
 
     public class CompanionForm : Form
@@ -462,6 +463,7 @@ namespace ManzoumaWordHelper
                 _web = new WebBrowser
                 {
                     Dock = DockStyle.Fill,
+                    ScrollBarsEnabled = true,
                     AllowWebBrowserDrop = false,
                     IsWebBrowserContextMenuEnabled = false,
                     WebBrowserShortcutsEnabled = true,
@@ -2215,6 +2217,13 @@ namespace ManzoumaWordHelper
         {
             if (index < 0 || index >= _snippets.Count) return;
             var target = _snippets[index];
+            DialogResult dr = MessageBox.Show(
+                "هل تريد حذف الاختصار " + (target.code ?? "") + "؟",
+                "تأكيد الحذف — MedCore / Manzouma",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            );
+            if (dr != DialogResult.Yes) return;
             bool syncedServer = true;
             if (target.id > 0)
             {
@@ -2430,12 +2439,13 @@ namespace ManzoumaWordHelper
     background: #f1f5f9; color: #0f172a;
     font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
     font-size: 12px; line-height: 1.45;
-    overflow: hidden;
+    overflow-y: auto; overflow-x: hidden;
   }
-  .app-shell { display: table; width: 100%; height: 100%; table-layout: fixed; }
-  .app-top { display: table-row; }
-  .app-body-row { display: table-row; height: 100%; }
-  .app-body-cell { display: table-cell; height: 100%; vertical-align: top; overflow-y: auto; padding: 8px; }
+  .app-shell { display: block; width: 100%; min-height: 100%; }
+  .app-top { display: block; width: 100%; }
+  .app-body-row { display: block; width: 100%; }
+  .app-body-cell { display: block; width: 100%; padding: 8px 8px 48px 8px; overflow-y: auto; }
+  #snipList { padding-bottom: 48px; }
 
   /* Header */
   .topbar {
@@ -2750,15 +2760,53 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/""/g, '&quot;');
 }
 
+function showStatus(msg, type) {
+  try {
+    var sb = document.getElementById('statusBanner');
+    if (!sb) return;
+    if (!msg) {
+      sb.className = 'status-banner hidden';
+      sb.innerText = '';
+      return;
+    }
+    var cls = type === 'err' ? 'sb-err' : (type === 'warn' ? 'sb-warn' : 'sb-ok');
+    sb.innerText = String(msg);
+    sb.className = 'status-banner ' + cls;
+  } catch (e) {}
+}
+
+function reportJsError(prefix, e) {
+  var msg = (e && e.message) ? e.message : String(e || 'unknown');
+  showStatus('خطأ في الواجهة: ' + msg, 'err');
+  try { window.external.LogError('JS:' + prefix + ': ' + msg); } catch (_) {}
+}
+
 function callExt(fn, a, b, c, d) {
   try {
-    if (!window.external || !window.external[fn]) return;
-    if (arguments.length === 1) window.external[fn]();
-    else if (arguments.length === 2) window.external[fn](a);
-    else if (arguments.length === 3) window.external[fn](a, b);
-    else if (arguments.length === 4) window.external[fn](a, b, c);
-    else window.external[fn](a, b, c, d);
-  } catch (e) {}
+    if (!window.external) return;
+    if (fn === 'SyncReport') window.external.SyncReport(a);
+    else if (fn === 'FinalizeReport') window.external.FinalizeReport();
+    else if (fn === 'PrintFinalReport') window.external.PrintFinalReport();
+    else if (fn === 'RunClinicalGuard') window.external.RunClinicalGuard();
+    else if (fn === 'OpenPacs') window.external.OpenPacs();
+    else if (fn === 'RunSpecialtyAction') window.external.RunSpecialtyAction();
+    else if (fn === 'RefreshContext') window.external.RefreshContext();
+    else if (fn === 'SetSignature') window.external.SetSignature(a);
+    else if (fn === 'ToggleTopMost') window.external.ToggleTopMost();
+    else if (fn === 'InsertTemplate') window.external.InsertTemplate(a, b);
+    else if (fn === 'SaveSelectionAsTemplate') window.external.SaveSelectionAsTemplate(a, b);
+    else if (fn === 'InsertSnippetByIndex') window.external.InsertSnippetByIndex(a);
+    else if (fn === 'InsertQuickSnippetCode') window.external.InsertQuickSnippetCode(a);
+    else if (fn === 'ExpandSnippetsInWord') window.external.ExpandSnippetsInWord();
+    else if (fn === 'AddCustomSnippet') window.external.AddCustomSnippet(a, b, c);
+    else if (fn === 'UpdateSnippet') window.external.UpdateSnippet(a, b, c, d);
+    else if (fn === 'DeleteSnippet') window.external.DeleteSnippet(a);
+    else if (fn === 'InsertPriorByIndex') window.external.InsertPriorByIndex(a);
+    else if (fn === 'InsertRecordNoteByIndex') window.external.InsertRecordNoteByIndex(a);
+    else if (fn === 'SavePatientNote') window.external.SavePatientNote(a);
+  } catch (e) {
+    reportJsError(fn, e);
+  }
 }
 
 function switchTab(name) {
@@ -2798,46 +2846,70 @@ function onInsertQuickCode() {
 }
 
 function onSubmitSnippetForm() {
-  var c = document.getElementById('custCode');
-  var t = document.getElementById('custTitle');
-  var b = document.getElementById('custText');
-  if (APP.editingSnippetIndex >= 0) {
-    callExt('UpdateSnippet', APP.editingSnippetIndex, c.value || '', t.value || '', b.value || '');
-    onCancelEditSnippet();
-  } else {
-    callExt('AddCustomSnippet', c.value || '', t.value || '', b.value || '');
-    c.value = '#'; t.value = ''; b.value = '';
+  try {
+    var c = document.getElementById('custCode');
+    var t = document.getElementById('custTitle');
+    var b = document.getElementById('custText');
+    if (APP.editingSnippetIndex >= 0) {
+      callExt('UpdateSnippet', APP.editingSnippetIndex, c.value || '', t.value || '', b.value || '');
+      onCancelEditSnippet();
+    } else {
+      callExt('AddCustomSnippet', c.value || '', t.value || '', b.value || '');
+      c.value = '#'; t.value = ''; b.value = '';
+    }
+  } catch (e) {
+    reportJsError('onSubmitSnippetForm', e);
   }
 }
 
-function onEditSnippet(idx) {
-  var st = APP.state;
-  if (!st || !st.snippets || idx < 0 || idx >= st.snippets.length) return;
-  var s = st.snippets[idx];
-  APP.editingSnippetIndex = idx;
-  document.getElementById('custCode').value = s.code || '#';
-  document.getElementById('custTitle').value = s.title || '';
-  document.getElementById('custText').value = s.text || '';
-  document.getElementById('snipFormTitle').innerText = '✎ تعديل الاختصار: ' + (s.code || '');
-  document.getElementById('snipSubmitBtn').innerText = 'حفظ التعديل ✓';
-  document.getElementById('snipCancelCell').className = 'g-cell';
-  try { document.getElementById('snippetFormCard').scrollIntoView(true); } catch (e) {}
+function insertSnippetByIdx(idx) {
+  try {
+    callExt('InsertSnippetByIndex', Number(idx));
+  } catch (e) {
+    reportJsError('insertSnippetByIdx', e);
+  }
+}
+
+function editSnippetByIdx(idx) {
+  try {
+    var nIdx = Number(idx);
+    var st = APP.state;
+    if (!st || !st.snippets || nIdx < 0 || nIdx >= st.snippets.length) return;
+    var s = st.snippets[nIdx];
+    APP.editingSnippetIndex = nIdx;
+    document.getElementById('custCode').value = s.code || '#';
+    document.getElementById('custTitle').value = s.title || '';
+    document.getElementById('custText').value = s.text || '';
+    document.getElementById('snipFormTitle').innerText = '✎ تعديل الاختصار: ' + (s.code || '');
+    document.getElementById('snipSubmitBtn').innerText = 'حفظ التعديل ✓';
+    document.getElementById('snipCancelCell').className = 'g-cell';
+    try { document.getElementById('snippetFormCard').scrollIntoView(true); } catch (ex) {}
+  } catch (e) {
+    reportJsError('editSnippetByIdx', e);
+  }
 }
 
 function onCancelEditSnippet() {
-  APP.editingSnippetIndex = -1;
-  document.getElementById('custCode').value = '#';
-  document.getElementById('custTitle').value = '';
-  document.getElementById('custText').value = '';
-  document.getElementById('snipFormTitle').innerText = '＋ إضافة اختصار خاص جديد';
-  document.getElementById('snipSubmitBtn').innerText = 'حفظ الاختصار';
-  document.getElementById('snipCancelCell').className = 'g-cell hidden';
+  try {
+    APP.editingSnippetIndex = -1;
+    document.getElementById('custCode').value = '#';
+    document.getElementById('custTitle').value = '';
+    document.getElementById('custText').value = '';
+    document.getElementById('snipFormTitle').innerText = '＋ إضافة اختصار خاص جديد';
+    document.getElementById('snipSubmitBtn').innerText = 'حفظ الاختصار';
+    document.getElementById('snipCancelCell').className = 'g-cell hidden';
+  } catch (e) {
+    reportJsError('onCancelEditSnippet', e);
+  }
 }
 
-function onDeleteSnippet(idx, code) {
-  if (confirm('هل تريد حذف الاختصار ' + (code || '') + '؟')) {
-    if (APP.editingSnippetIndex === idx) onCancelEditSnippet();
-    callExt('DeleteSnippet', idx);
+function deleteSnippetByIdx(idx) {
+  try {
+    var nIdx = Number(idx);
+    if (APP.editingSnippetIndex === nIdx) onCancelEditSnippet();
+    callExt('DeleteSnippet', nIdx);
+  } catch (e) {
+    reportJsError('deleteSnippetByIdx', e);
   }
 }
 
@@ -2879,9 +2951,9 @@ function renderSnippets() {
       '<div class=""item-title""><span class=""item-code"">' + esc(s.code) + '</span>' + esc(s.title) + '</div>' +
       '<div class=""item-body"">' + esc(preview) + '</div>' +
       '<div class=""item-actions"">' +
-        '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'InsertSnippetByIndex\',' + s.index + ')"">إدراج</button>' +
-        '<button type=""button"" class=""mini-btn"" onclick=""onEditSnippet(' + s.index + ')"">تعديل</button>' +
-        '<button type=""button"" class=""mini-btn mini-btn-del"" onclick=""onDeleteSnippet(' + s.index + ',\'' + esc(s.code).replace(/'/g, '') + '\')"">حذف</button>' +
+        '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""insertSnippetByIdx(' + i + ')"">إدراج</button>' +
+        '<button type=""button"" class=""mini-btn"" onclick=""editSnippetByIdx(' + i + ')"">تعديل</button>' +
+        '<button type=""button"" class=""mini-btn mini-btn-del"" onclick=""deleteSnippetByIdx(' + i + ')"">حذف</button>' +
       '</div>' +
       '</div>';
   }
@@ -3034,10 +3106,13 @@ function renderApp(jsonStr) {
 
 window.onload = function() {
   try {
-    if (window.external && window.external.GetInitialStateJson) {
-      renderApp(window.external.GetInitialStateJson());
+    if (window.external) {
+      var initialJson = window.external.GetInitialStateJson();
+      if (initialJson) renderApp(initialJson);
     }
-  } catch (e) {}
+  } catch (e) {
+    reportJsError('onload', e);
+  }
 };
 </script>
 </body>
