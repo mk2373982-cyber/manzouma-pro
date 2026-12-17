@@ -103,6 +103,7 @@ namespace ManzoumaWordHelper
 
     public class SnippetItem
     {
+        public int id { get; set; }
         public string code { get; set; }
         public string title { get; set; }
         public string modality { get; set; }
@@ -113,7 +114,17 @@ namespace ManzoumaWordHelper
     public class PriorItem
     {
         public string title { get; set; }
+        public string modality { get; set; }
+        public string date { get; set; }
         public string summary { get; set; }
+    }
+
+    public class RecordNoteItem
+    {
+        public string noteType { get; set; }
+        public string body { get; set; }
+        public string author { get; set; }
+        public string createdAt { get; set; }
     }
 
     public class LaunchConfig
@@ -323,7 +334,10 @@ namespace ManzoumaWordHelper
         public void InsertQuickSnippetCode(string code) { SafeCall("InsertQuickSnippetCode", () => _owner.InsertQuickSnippetCode(code)); }
         public void ExpandSnippetsInWord() { SafeCall("ExpandSnippetsInWord", () => _owner.ExpandSnippetsInWord()); }
         public void AddCustomSnippet(string code, string title, string text) { SafeCall("AddCustomSnippet", () => _owner.AddCustomSnippet(code, title, text)); }
+        public void UpdateSnippet(int index, string code, string title, string text) { SafeCall("UpdateSnippet", () => _owner.UpdateSnippet(index, code, title, text)); }
+        public void DeleteSnippet(int index) { SafeCall("DeleteSnippet", () => _owner.DeleteSnippet(index)); }
         public void InsertPriorByIndex(int index) { SafeCall("InsertPriorByIndex", () => _owner.InsertPriorByIndex(index)); }
+        public void InsertRecordNoteByIndex(int index) { SafeCall("InsertRecordNoteByIndex", () => _owner.InsertRecordNoteByIndex(index)); }
         public void SavePatientNote(string body) { SafeCall("SavePatientNote", () => _owner.SavePatientRecordNote(body)); }
     }
 
@@ -373,14 +387,20 @@ namespace ManzoumaWordHelper
         string _signatureText = "";
         bool _syncOk = true;
         string _syncText = "جاري التحميل...";
+        string _statusBannerText = "";
+        string _statusBannerType = "info";
+        string _priorsError = "";
+        string _recordError = "";
         string _physioBannerText = "";
         bool _physioBannerUrgent = false;
-        string _patientRecordText = "";
+        string _patientRecordHeader = "";
 
         List<Dictionary<string, object>> _personalTemplates = new List<Dictionary<string, object>>();
         List<Dictionary<string, object>> _centerTemplates = new List<Dictionary<string, object>>();
         List<SnippetItem> _snippets = new List<SnippetItem>();
+        List<SnippetItem> _modeDefaultSnippets = new List<SnippetItem>();
         List<PriorItem> _priors = new List<PriorItem>();
+        List<RecordNoteItem> _recordNotes = new List<RecordNoteItem>();
 
         public CompanionForm(LaunchConfig cfg)
         {
@@ -595,6 +615,7 @@ namespace ManzoumaWordHelper
                 snips.Add(new
                 {
                     index = i,
+                    id = s.id,
                     code = s.code ?? "",
                     title = s.title ?? "",
                     modality = s.modality ?? "",
@@ -610,7 +631,22 @@ namespace ManzoumaWordHelper
                 {
                     index = i,
                     title = _priors[i].title ?? "",
+                    modality = _priors[i].modality ?? "",
+                    date = _priors[i].date ?? "",
                     summary = _priors[i].summary ?? ""
+                });
+            }
+
+            var recNotes = new List<object>();
+            for (int i = 0; i < _recordNotes.Count; i++)
+            {
+                recNotes.Add(new
+                {
+                    index = i,
+                    noteType = _recordNotes[i].noteType ?? "",
+                    body = _recordNotes[i].body ?? "",
+                    author = _recordNotes[i].author ?? "",
+                    createdAt = _recordNotes[i].createdAt ?? ""
                 });
             }
 
@@ -621,6 +657,10 @@ namespace ManzoumaWordHelper
                 { "topMost", TopMost },
                 { "syncOk", _syncOk },
                 { "syncText", _syncText },
+                { "statusBannerText", _statusBannerText },
+                { "statusBannerType", _statusBannerType },
+                { "priorsError", _priorsError },
+                { "recordError", _recordError },
                 { "effectiveMode", _effectiveMode },
                 { "pacsEnabled", _pacsEnabled && !string.IsNullOrEmpty(_pacsUrl) },
                 { "specialtyActionLabel", _specialtyActionLabel },
@@ -638,7 +678,8 @@ namespace ManzoumaWordHelper
                 { "centerTemplates", cTpls },
                 { "snippets", snips },
                 { "priors", priors },
-                { "patientRecordText", _patientRecordText }
+                { "patientRecordHeader", _patientRecordHeader },
+                { "recordNotes", recNotes }
             };
             return _json.Serialize(payload);
         }
@@ -1237,117 +1278,118 @@ namespace ManzoumaWordHelper
             return IntPtr.Zero;
         }
 
+        bool TrySetClipboardText(string text)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetText(text, TextDataFormat.UnicodeText);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    if (attempt == 2) CrashLogger.Log("TrySetClipboardText", ex);
+                    Thread.Sleep(40);
+                }
+            }
+            return false;
+        }
+
+        void SetStatusBanner(string type, string text)
+        {
+            _statusBannerType = type ?? "info";
+            _statusBannerText = text ?? "";
+            PushStateToUi();
+        }
+
         void InsertTextIntoWord(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
 
-            string attachError;
-            if (!EnsureWordAttached(out attachError))
-            {
-                try { Clipboard.SetText(text); } catch { }
-                MessageBox.Show(
-                    "تعذّر الحقن المباشر في Word — تم نسخ النص للحافظة، اضغط Ctrl+V داخل المستند.\n\nالتفاصيل: " + attachError + "\n(" + GetRuntimeDiagnosticsTag() + ")",
-                    "MedCore / Manzouma",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
-                return;
-            }
-
             string normalized = text.Replace("\r\n", "\r").Replace("\n", "\r");
             bool isArabic = ContainsArabicChars(text);
-            Exception firstComEx = null;
+            string attachError = "";
 
-            try
+            // Path 1: Direct Word COM (Selection.TypeText)
+            if (EnsureWordAttached(out attachError))
             {
-                try { _wordApp.Activate(); } catch { }
-                try { _wordDoc.Activate(); } catch { }
-
-                IntPtr wordHwnd = FindWordMainWindow();
-                if (wordHwnd != IntPtr.Zero)
-                {
-                    try { Win32.SetForegroundWindow(wordHwnd); } catch { }
-                }
-
-                dynamic sel = _wordApp.Selection;
-                if (sel == null)
-                    throw new Exception("تعذر العثور على موضع المؤشر (Selection) داخل مستند Word.");
-
-                // If cursor is outside the main document body (e.g. header/footer), move focus to main story end
                 try
                 {
-                    int storyType = Convert.ToInt32(sel.StoryType);
-                    if (storyType != 1) // 1 = wdMainTextStory
+                    try { _wordApp.Activate(); } catch { }
+                    try { _wordDoc.Activate(); } catch { }
+
+                    IntPtr wordHwnd = FindWordMainWindow();
+                    if (wordHwnd != IntPtr.Zero)
                     {
-                        try { _wordDoc.ActiveWindow.View.SeekView = 0; } catch { } // 0 = wdSeekMainDocument
-                        dynamic bodyEnd = _wordDoc.Content;
-                        bodyEnd.Collapse(0); // 0 = wdCollapseEnd
-                        bodyEnd.Select();
-                        sel = _wordApp.Selection;
+                        try { Win32.SetForegroundWindow(wordHwnd); } catch { }
                     }
+
+                    dynamic sel = _wordApp.Selection;
+                    if (sel == null)
+                        throw new Exception("تعذر العثور على موضع المؤشر (Selection) داخل مستند Word.");
+
+                    // If cursor is outside the main document body (e.g. header/footer), move focus to main story end
+                    try
+                    {
+                        int storyType = Convert.ToInt32(sel.StoryType);
+                        if (storyType != 1) // 1 = wdMainTextStory
+                        {
+                            try { _wordDoc.ActiveWindow.View.SeekView = 0; } catch { } // 0 = wdSeekMainDocument
+                            dynamic bodyEnd = _wordDoc.Content;
+                            bodyEnd.Collapse(0); // 0 = wdCollapseEnd
+                            bodyEnd.Select();
+                            sel = _wordApp.Selection;
+                        }
+                    }
+                    catch { }
+
+                    // Set explicit ReadingOrder (1 = wdReadingOrderLtr for English, 0 = wdReadingOrderRtl for Arabic)
+                    try { sel.ParagraphFormat.ReadingOrder = isArabic ? 0 : 1; } catch { }
+
+                    sel.TypeText(normalized);
+                    SetStatusBanner("ok", "تم الإدراج في Word ✓");
+                    return;
                 }
-                catch { }
-
-                // Set explicit ReadingOrder (1 = wdReadingOrderLtr for English, 0 = wdReadingOrderRtl for Arabic)
-                try { sel.ParagraphFormat.ReadingOrder = isArabic ? 0 : 1; } catch { }
-
-                sel.TypeText(normalized);
-                return;
+                catch (Exception ex1)
+                {
+                    CrashLogger.Log("InsertTextIntoWord.ComTypeTextFallback", ex1);
+                }
             }
-            catch (Exception ex1)
+            else if (!string.IsNullOrEmpty(attachError))
             {
-                firstComEx = ex1;
+                CrashLogger.Log("InsertTextIntoWord.AttachFallback", new Exception(attachError));
             }
 
-            // Fallback 1: Clipboard + COM Selection.Paste() (preserving previous clipboard text)
-            string prevClipboardText = null;
-            bool hadClipboardText = false;
-            Exception secondComEx = null;
+            // Path 2 (Automatic Fallback): Clipboard + SetForegroundWindow(Word) + SendKeys.SendWait("^v")
+            bool copied = TrySetClipboardText(text);
             try
             {
-                if (Clipboard.ContainsText())
-                {
-                    prevClipboardText = Clipboard.GetText();
-                    hadClipboardText = true;
-                }
-                Clipboard.SetText(text);
-                try { _wordApp.Activate(); } catch { }
-                try { _wordDoc.Activate(); } catch { }
-                _wordApp.Selection.Paste();
-                if (hadClipboardText && prevClipboardText != null)
-                {
-                    try { Clipboard.SetText(prevClipboardText); } catch { }
-                }
-                return;
-            }
-            catch (Exception ex2)
-            {
-                secondComEx = ex2;
-            }
-
-            // Fallback 2: Focus Word window and paste via SendKeys("^v"), keeping text in clipboard if needed
-            try
-            {
-                Clipboard.SetText(text);
                 IntPtr wordHwnd = FindWordMainWindow();
-                if (wordHwnd != IntPtr.Zero)
+                if (copied && wordHwnd != IntPtr.Zero)
                 {
                     Win32.SetForegroundWindow(wordHwnd);
-                    Thread.Sleep(80);
+                    Thread.Sleep(110);
                     SendKeys.SendWait("^v");
+                    if (TopMost) ApplyTopMostWindowPos(true);
+                    SetStatusBanner("ok", "تم الإدراج في Word (لصق تلقائي) ✓");
                     return;
                 }
             }
-            catch { }
+            catch (Exception ex2)
+            {
+                CrashLogger.Log("InsertTextIntoWord.SendKeysFallback", ex2);
+            }
 
-            string detail = (secondComEx != null ? secondComEx.Message : "") +
-                (firstComEx != null ? " | TypeText: " + firstComEx.Message : "");
-            MessageBox.Show(
-                "تعذّر الحقن المباشر في Word — تم نسخ النص، اضغط Ctrl+V داخل المستند.\n\nالسبب: " + detail + "\n(" + GetRuntimeDiagnosticsTag() + ")",
-                "MedCore / Manzouma",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning
-            );
+            // Path 3 (Safe Clipboard Notice in UI status bar — text stays ready in Clipboard)
+            if (copied)
+            {
+                SetStatusBanner("warn", "تم النسخ للحافظة — اضغط Ctrl+V داخل Word");
+            }
+            else
+            {
+                SetStatusBanner("err", "تعذر النسخ أو الإدراج في Word — راجع سجل الأخطاء");
+            }
         }
 
         void InsertHtmlIntoWord(string rawHtml, string fallbackText)
@@ -1378,6 +1420,7 @@ namespace ManzoumaWordHelper
                 dataObj.SetData(DataFormats.UnicodeText, fallbackText ?? "");
                 Clipboard.SetDataObject(dataObj, true);
                 _wordApp.Selection.Paste();
+                SetStatusBanner("ok", "تم إدراج القالب في Word ✓");
             }
             catch (Exception ex)
             {
@@ -1560,21 +1603,68 @@ namespace ManzoumaWordHelper
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
+                Dictionary<string, object> ctx = null;
+                Dictionary<string, object> tpls = null;
+                Dictionary<string, object> rec = null;
+                Dictionary<string, object> srvSnips = null;
+                string priorsErr = "";
+                string recordErr = "";
+
                 try
                 {
-                    var ctx = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/context?token=" + Uri.EscapeDataString(_cfg.Token));
-                    var tpls = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/templates?token=" + Uri.EscapeDataString(_cfg.Token));
-                    var rec = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/patient-record?token=" + Uri.EscapeDataString(_cfg.Token));
+                    ctx = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/context?token=" + Uri.EscapeDataString(_cfg.Token));
+                }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("LoadContextAsync.Context", ex);
+                    priorsErr = "تعذّر جلب بيانات الفحوصات السابقة من السيرفر: " + ex.Message;
+                }
 
+                try
+                {
+                    tpls = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/templates?token=" + Uri.EscapeDataString(_cfg.Token));
+                }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("LoadContextAsync.Templates", ex);
+                }
+
+                try
+                {
+                    rec = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/patient-record?token=" + Uri.EscapeDataString(_cfg.Token));
+                }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("LoadContextAsync.PatientRecord", ex);
+                    recordErr = "تعذّر جلب الملف الدائم من السيرفر: " + ex.Message;
+                }
+
+                try
+                {
+                    srvSnips = ApiRequest("GET", "/api/word-addin/studies/" + _cfg.CaseId + "/snippets?token=" + Uri.EscapeDataString(_cfg.Token));
+                }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("LoadContextAsync.Snippets", ex);
+                }
+
+                try
+                {
                     BeginInvoke((Action)(() =>
                     {
-                        ApplyContext(ctx);
-                        ApplyTemplates(tpls);
-                        ApplyPatientRecord(rec);
+                        _priorsError = priorsErr;
+                        _recordError = recordErr;
+                        if (ctx != null) ApplyContext(ctx);
+                        if (tpls != null) ApplyTemplates(tpls);
+                        if (rec != null) ApplyPatientRecord(rec);
+                        MergeServerSnippets(srvSnips);
                         PushStateToUi();
                     }));
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("LoadContextAsync.BeginInvoke", ex);
+                }
             });
         }
 
@@ -1659,27 +1749,20 @@ namespace ManzoumaWordHelper
             var serverSnips = ctx.ContainsKey("quick_snippets") ? ctx["quick_snippets"] as System.Collections.ArrayList : null;
             if (serverSnips != null && serverSnips.Count > 0)
             {
-                var merged = new List<SnippetItem>();
-                try
-                {
-                    if (File.Exists(_customSnippetsPath))
-                    {
-                        var custom = _json.Deserialize<List<SnippetItem>>(File.ReadAllText(_customSnippetsPath, Encoding.UTF8));
-                        if (custom != null) merged.AddRange(custom);
-                    }
-                }
-                catch { }
+                _modeDefaultSnippets = new List<SnippetItem>();
                 foreach (Dictionary<string, object> item in serverSnips)
                 {
-                    merged.Add(new SnippetItem
+                    _modeDefaultSnippets.Add(new SnippetItem
                     {
+                        id = 0,
                         code = Convert.ToString(item.ContainsKey("code") ? item["code"] : "#"),
                         title = Convert.ToString(item.ContainsKey("title") ? item["title"] : ""),
                         modality = _effectiveMode.ToUpperInvariant(),
-                        text = Convert.ToString(item.ContainsKey("text") ? item["text"] : "")
+                        text = Convert.ToString(item.ContainsKey("text") ? item["text"] : ""),
+                        custom = false
                     });
                 }
-                _snippets = merged;
+                RebuildMergedSnippets(null);
             }
 
             var study = ctx.ContainsKey("study") ? ctx["study"] as Dictionary<string, object> : null;
@@ -1719,9 +1802,13 @@ namespace ManzoumaWordHelper
                 foreach (Dictionary<string, object> p in priors)
                 {
                     string dateVal = Convert.ToString(p.ContainsKey("created_at") ? p["created_at"] : (p.ContainsKey("study_date") ? p["study_date"] : ""));
-                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : _examLabel + " سابق") + (string.IsNullOrEmpty(dateVal) ? "" : " (" + dateVal + ")");
+                    if (dateVal.Length > 10) dateVal = dateVal.Substring(0, 10);
+                    string modVal = Convert.ToString(p.ContainsKey("modality") ? p["modality"] : "");
+                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : _examLabel + " سابق");
                     string summary = Convert.ToString(p.ContainsKey("summary") ? p["summary"] : (p.ContainsKey("report_summary") ? p["report_summary"] : ""));
-                    _priors.Add(new PriorItem { title = title, summary = summary });
+                    if (string.IsNullOrWhiteSpace(summary) && p.ContainsKey("report_plain_text"))
+                        summary = Convert.ToString(p["report_plain_text"] ?? "");
+                    _priors.Add(new PriorItem { title = title, modality = modVal, date = dateVal, summary = (summary ?? "").Trim() });
                 }
             }
         }
@@ -1782,24 +1869,56 @@ namespace ManzoumaWordHelper
         void ApplyPatientRecord(Dictionary<string, object> rec)
         {
             if (rec == null) return;
+            var root = rec.ContainsKey("record") && rec["record"] is Dictionary<string, object>
+                ? (Dictionary<string, object>)rec["record"]
+                : rec;
+
             var sb = new StringBuilder();
-            var pat = rec.ContainsKey("patient") ? rec["patient"] as Dictionary<string, object> : null;
+            var pat = root.ContainsKey("patient") ? root["patient"] as Dictionary<string, object> : null;
             if (pat != null)
             {
-                sb.AppendLine("الاسم: " + Convert.ToString(pat.ContainsKey("full_name") ? pat["full_name"] : ""));
-                sb.AppendLine("رقم الملف: " + Convert.ToString(pat.ContainsKey("patient_code") ? pat["patient_code"] : ""));
-                sb.AppendLine("الهاتف: " + Convert.ToString(pat.ContainsKey("phone") ? pat["phone"] : ""));
-                sb.AppendLine("──────────────────────");
+                string arName = Convert.ToString(pat.ContainsKey("full_name") ? pat["full_name"] : "");
+                string enName = Convert.ToString(pat.ContainsKey("english_name") ? pat["english_name"] : "");
+                string code = Convert.ToString(pat.ContainsKey("patient_code") ? pat["patient_code"] : "");
+                string phone = Convert.ToString(pat.ContainsKey("phone") ? pat["phone"] : "");
+                sb.AppendLine("الاسم: " + (!string.IsNullOrWhiteSpace(arName) ? arName : enName));
+                if (!string.IsNullOrWhiteSpace(enName) && !string.Equals(arName, enName, StringComparison.OrdinalIgnoreCase))
+                    sb.AppendLine("English: " + enName);
+                if (!string.IsNullOrWhiteSpace(code)) sb.AppendLine("رقم الملف: " + code);
+                if (!string.IsNullOrWhiteSpace(phone)) sb.AppendLine("الهاتف: " + phone);
             }
-            var notes = rec.ContainsKey("notes") ? rec["notes"] as System.Collections.ArrayList : null;
+            var summary = root.ContainsKey("summary") ? root["summary"] as Dictionary<string, object> : null;
+            if (summary != null)
+            {
+                int visits = summary.ContainsKey("total_visits") ? Convert.ToInt32(summary["total_visits"]) : 0;
+                int approved = summary.ContainsKey("approved_examinations") ? Convert.ToInt32(summary["approved_examinations"]) : 0;
+                sb.AppendLine("الزيارات: " + visits + " · التقارير المعتمدة: " + approved);
+            }
+            _patientRecordHeader = sb.ToString().Trim();
+
+            _recordNotes.Clear();
+            var notes = root.ContainsKey("notes") ? root["notes"] as System.Collections.ArrayList : null;
             if (notes != null)
             {
                 foreach (Dictionary<string, object> n in notes)
                 {
-                    sb.AppendLine("• " + Convert.ToString(n.ContainsKey("note_body") ? n["note_body"] : ""));
+                    string body = Convert.ToString(n.ContainsKey("note_body") ? n["note_body"] : "");
+                    if (string.IsNullOrWhiteSpace(body)) continue;
+                    string nType = Convert.ToString(n.ContainsKey("note_type") ? n["note_type"] : "clinical_note");
+                    string author = Convert.ToString(n.ContainsKey("author_name") ? n["author_name"] : (n.ContainsKey("created_by_name") ? n["created_by_name"] : ""));
+                    string createdAt = Convert.ToString(n.ContainsKey("created_at") ? n["created_at"] : "");
+                    if (createdAt.Length > 16) createdAt = createdAt.Substring(0, 16);
+                    _recordNotes.Add(new RecordNoteItem { noteType = nType, body = body.Trim(), author = author, createdAt = createdAt });
                 }
             }
-            _patientRecordText = sb.ToString();
+        }
+
+        public void InsertRecordNoteByIndex(int index)
+        {
+            if (index < 0 || index >= _recordNotes.Count) return;
+            var n = _recordNotes[index];
+            string header = !string.IsNullOrWhiteSpace(n.createdAt) ? "[ملاحظة طبية - " + n.createdAt + "]\n" : "";
+            InsertTextIntoWord(header + n.body + "\n");
         }
 
         public void SavePatientRecordNote(string rawBody)
@@ -1813,17 +1932,103 @@ namespace ManzoumaWordHelper
                     note_type = "clinical_note",
                     note_body = body
                 });
+                SetStatusBanner("ok", "تم حفظ الملاحظة في الملف الدائم ✓");
                 LoadContextAsync();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                CrashLogger.Log("SavePatientRecordNote", ex);
+                SetStatusBanner("err", "تعذر حفظ الملاحظة: " + ex.Message);
             }
         }
 
-        void LoadSnippets()
+        void SaveLocalCustomSnippetsCache()
         {
-            _snippets = new List<SnippetItem>
+            try
+            {
+                var customs = _snippets.FindAll(x => x.custom);
+                Directory.CreateDirectory(Path.GetDirectoryName(_customSnippetsPath));
+                File.WriteAllText(_customSnippetsPath, _json.Serialize(customs), Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("SaveLocalCustomSnippetsCache", ex);
+            }
+        }
+
+        List<SnippetItem> ReadLocalCustomSnippetsCache()
+        {
+            try
+            {
+                if (File.Exists(_customSnippetsPath))
+                {
+                    var loaded = _json.Deserialize<List<SnippetItem>>(File.ReadAllText(_customSnippetsPath, Encoding.UTF8));
+                    if (loaded != null)
+                    {
+                        foreach (var item in loaded) item.custom = true;
+                        return loaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("ReadLocalCustomSnippetsCache", ex);
+            }
+            return new List<SnippetItem>();
+        }
+
+        void MergeServerSnippets(Dictionary<string, object> srvRes)
+        {
+            var serverCustom = new List<SnippetItem>();
+            if (srvRes != null && srvRes.ContainsKey("snippets"))
+            {
+                var arr = srvRes["snippets"] as System.Collections.ArrayList;
+                if (arr != null)
+                {
+                    foreach (Dictionary<string, object> row in arr)
+                    {
+                        serverCustom.Add(new SnippetItem
+                        {
+                            id = row.ContainsKey("id") ? Convert.ToInt32(row["id"]) : 0,
+                            code = Convert.ToString(row.ContainsKey("code") ? row["code"] : "#"),
+                            title = Convert.ToString(row.ContainsKey("title") ? row["title"] : ""),
+                            modality = Convert.ToString(row.ContainsKey("modality") ? row["modality"] : "Custom"),
+                            text = Convert.ToString(row.ContainsKey("text") ? row["text"] : ""),
+                            custom = true
+                        });
+                    }
+                }
+            }
+            RebuildMergedSnippets(serverCustom);
+        }
+
+        void RebuildMergedSnippets(List<SnippetItem> serverCustom)
+        {
+            var merged = new List<SnippetItem>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (serverCustom != null)
+            {
+                foreach (var s in serverCustom)
+                {
+                    if (!string.IsNullOrWhiteSpace(s.code) && seen.Add(s.code)) merged.Add(s);
+                }
+            }
+            foreach (var s in ReadLocalCustomSnippetsCache())
+            {
+                if (!string.IsNullOrWhiteSpace(s.code) && seen.Add(s.code)) merged.Add(s);
+            }
+            var defaults = _modeDefaultSnippets.Count > 0 ? _modeDefaultSnippets : GetBuiltInDefaultSnippets();
+            foreach (var s in defaults)
+            {
+                if (!string.IsNullOrWhiteSpace(s.code) && seen.Add(s.code)) merged.Add(s);
+            }
+            _snippets = merged;
+        }
+
+        static List<SnippetItem> GetBuiltInDefaultSnippets()
+        {
+            return new List<SnippetItem>
             {
                 new SnippetItem { code = "#nl", title = "Normal Liver", modality = "US/CT", text = "Liver is normal in size, smooth contour, and homogenous parenchymal echotexture/attenuation with no focal lesions." },
                 new SnippetItem { code = "#nk", title = "Normal Kidneys", modality = "US/CT", text = "Both kidneys are normal in size, site, and parenchymal thickness with no calculi, masses, or hydronephrosis." },
@@ -1833,15 +2038,12 @@ namespace ManzoumaWordHelper
                 new SnippetItem { code = "#nspine", title = "Normal Spine", modality = "MRI/X-Ray", text = "Preserved vertebral body heights, alignment, and intervertebral disc spaces with no significant canal stenosis." },
                 new SnippetItem { code = "#imp", title = "Impression Header", modality = "ALL", text = "\nIMPRESSION:\n- Unremarkable examination with no acute radiologic abnormality detected." }
             };
-            try
-            {
-                if (File.Exists(_customSnippetsPath))
-                {
-                    var loaded = _json.Deserialize<List<SnippetItem>>(File.ReadAllText(_customSnippetsPath, Encoding.UTF8));
-                    if (loaded != null) _snippets.InsertRange(0, loaded);
-                }
-            }
-            catch { }
+        }
+
+        void LoadSnippets()
+        {
+            _modeDefaultSnippets = GetBuiltInDefaultSnippets();
+            RebuildMergedSnippets(null);
         }
 
         public void InsertSnippetByIndex(int index)
@@ -1854,7 +2056,8 @@ namespace ManzoumaWordHelper
         {
             if (index < 0 || index >= _priors.Count) return;
             var p = _priors[index];
-            InsertTextIntoWord("\n[" + p.title + "]\n" + p.summary + "\n");
+            string datePart = string.IsNullOrWhiteSpace(p.date) ? "" : " (" + p.date + ")";
+            InsertTextIntoWord("\n[" + p.title + datePart + "]\n" + p.summary + "\n");
         }
 
         public void InsertQuickSnippetCode(string rawCode)
@@ -1865,7 +2068,7 @@ namespace ManzoumaWordHelper
             var match = _snippets.Find(x => string.Equals(x.code, code, StringComparison.OrdinalIgnoreCase));
             if (match == null)
             {
-                MessageBox.Show("لم يتم العثور على اختصار بهذا الكود: " + code, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SetStatusBanner("warn", "لم يتم العثور على اختصار بالكود: " + code);
                 return;
             }
             InsertTextIntoWord(match.text + "\n");
@@ -1876,12 +2079,7 @@ namespace ManzoumaWordHelper
             string attachError;
             if (!EnsureWordAttached(out attachError))
             {
-                MessageBox.Show(
-                    "تعذر الاتصال بمستند Word لتوسيع الاختصارات:\n" + attachError + "\n(" + GetRuntimeDiagnosticsTag() + ")",
-                    "MedCore / Manzouma",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                SetStatusBanner("warn", "توسيع الكل يتطلب اتصال COM — استخدم زر [إدراج] بجانب كل اختصار");
                 return;
             }
             int replaced = 0;
@@ -1907,37 +2105,132 @@ namespace ManzoumaWordHelper
             }
             if (replaced == 0 && lastErr != null)
             {
-                MessageBox.Show(
-                    "تعذر توسيع الاختصارات داخل Word:\n" + lastErr.Message + "\n(" + GetRuntimeDiagnosticsTag() + ")",
-                    "MedCore / Manzouma",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                SetStatusBanner("warn", "تعذر التوسيع التلقائي في Word — استخدم [إدراج] المباشر");
                 return;
             }
-            MessageBox.Show("تم توسيع " + replaced + " اختصار داخل المستند.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            SetStatusBanner("ok", "تم توسيع " + replaced + " اختصار داخل المستند ✓");
         }
 
         public void AddCustomSnippet(string rawCode, string rawTitle, string rawText)
         {
-            string code = (rawCode ?? "").Trim();
-            if (string.IsNullOrEmpty(code)) return;
+            string code = (rawCode ?? "").Trim().Replace(" ", "");
+            if (string.IsNullOrEmpty(code)) { SetStatusBanner("warn", "يرجى إدخال كود الاختصار."); return; }
             if (!code.StartsWith("#")) code = "#" + code;
             string title = string.IsNullOrWhiteSpace(rawTitle) ? code : rawTitle.Trim();
             string text = (rawText ?? "").Trim();
-            if (code.Length < 2 || string.IsNullOrEmpty(text)) return;
+            if (code.Length < 2 || string.IsNullOrEmpty(text))
+            {
+                SetStatusBanner("warn", "يرجى إدخال كود ونص الاختصار.");
+                return;
+            }
 
-            var item = new SnippetItem { code = code, title = title, modality = "Custom", text = text, custom = true };
-            _snippets.RemoveAll(x => string.Equals(x.code, code, StringComparison.OrdinalIgnoreCase));
-            _snippets.Insert(0, item);
+            var item = new SnippetItem { id = 0, code = code, title = title, modality = "Custom", text = text, custom = true };
+            bool syncedServer = false;
             try
             {
-                var customs = _snippets.FindAll(x => x.custom);
-                Directory.CreateDirectory(Path.GetDirectoryName(_customSnippetsPath));
-                File.WriteAllText(_customSnippetsPath, _json.Serialize(customs), Encoding.UTF8);
+                var res = ApiRequest("POST", "/api/word-addin/studies/" + _cfg.CaseId + "/snippets?token=" + Uri.EscapeDataString(_cfg.Token), new
+                {
+                    code = code,
+                    title = title,
+                    modality = "Custom",
+                    text = text
+                });
+                if (res != null && res.ContainsKey("snippet") && res["snippet"] is Dictionary<string, object>)
+                {
+                    var sObj = (Dictionary<string, object>)res["snippet"];
+                    if (sObj.ContainsKey("id")) item.id = Convert.ToInt32(sObj["id"]);
+                }
+                syncedServer = true;
             }
-            catch { }
-            PushStateToUi();
+            catch (Exception ex)
+            {
+                CrashLogger.Log("AddCustomSnippet.ServerSync", ex);
+            }
+
+            _snippets.RemoveAll(x => string.Equals(x.code, code, StringComparison.OrdinalIgnoreCase));
+            _snippets.Insert(0, item);
+            SaveLocalCustomSnippetsCache();
+            SetStatusBanner(syncedServer ? "ok" : "warn", syncedServer ? "تم حفظ الاختصار ومزامنته مع السيرفر ✓" : "تم حفظ الاختصار محلياً (تعذر المزامنة مع السيرفر)");
+        }
+
+        public void UpdateSnippet(int index, string rawCode, string rawTitle, string rawText)
+        {
+            if (index < 0 || index >= _snippets.Count) return;
+            string code = (rawCode ?? "").Trim().Replace(" ", "");
+            if (string.IsNullOrEmpty(code)) { SetStatusBanner("warn", "يرجى إدخال كود الاختصار."); return; }
+            if (!code.StartsWith("#")) code = "#" + code;
+            string title = string.IsNullOrWhiteSpace(rawTitle) ? code : rawTitle.Trim();
+            string text = (rawText ?? "").Trim();
+            if (code.Length < 2 || string.IsNullOrEmpty(text))
+            {
+                SetStatusBanner("warn", "يرجى إدخال كود ونص الاختصار.");
+                return;
+            }
+
+            var target = _snippets[index];
+            bool syncedServer = false;
+            try
+            {
+                if (target.id > 0)
+                {
+                    ApiRequest("PUT", "/api/word-addin/studies/" + _cfg.CaseId + "/snippets/" + target.id + "?token=" + Uri.EscapeDataString(_cfg.Token), new
+                    {
+                        code = code,
+                        title = title,
+                        modality = target.modality ?? "Custom",
+                        text = text
+                    });
+                }
+                else
+                {
+                    var res = ApiRequest("POST", "/api/word-addin/studies/" + _cfg.CaseId + "/snippets?token=" + Uri.EscapeDataString(_cfg.Token), new
+                    {
+                        code = code,
+                        title = title,
+                        modality = "Custom",
+                        text = text
+                    });
+                    if (res != null && res.ContainsKey("snippet") && res["snippet"] is Dictionary<string, object>)
+                    {
+                        var sObj = (Dictionary<string, object>)res["snippet"];
+                        if (sObj.ContainsKey("id")) target.id = Convert.ToInt32(sObj["id"]);
+                    }
+                }
+                syncedServer = true;
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("UpdateSnippet.ServerSync", ex);
+            }
+
+            target.code = code;
+            target.title = title;
+            target.text = text;
+            target.custom = true;
+            SaveLocalCustomSnippetsCache();
+            SetStatusBanner(syncedServer ? "ok" : "warn", syncedServer ? "تم تحديث الاختصار بنجاح ✓" : "تم تحديث الاختصار محلياً (تعذر المزامنة مع السيرفر)");
+        }
+
+        public void DeleteSnippet(int index)
+        {
+            if (index < 0 || index >= _snippets.Count) return;
+            var target = _snippets[index];
+            bool syncedServer = true;
+            if (target.id > 0)
+            {
+                try
+                {
+                    ApiRequest("DELETE", "/api/word-addin/studies/" + _cfg.CaseId + "/snippets/" + target.id + "?token=" + Uri.EscapeDataString(_cfg.Token));
+                }
+                catch (Exception ex)
+                {
+                    syncedServer = false;
+                    CrashLogger.Log("DeleteSnippet.ServerSync", ex);
+                }
+            }
+            _snippets.RemoveAt(index);
+            SaveLocalCustomSnippetsCache();
+            SetStatusBanner(syncedServer ? "ok" : "warn", syncedServer ? "تم حذف الاختصار ✓" : "تم حذف الاختصار محلياً (تعذر الحذف من السيرفر)");
         }
 
         List<string> CheckClinicalIssues(string text)
@@ -2281,12 +2574,34 @@ namespace ManzoumaWordHelper
     background: #f1f5f9; color: #475569; font-size: 10px; margin-left: 4px;
   }
   .item-body { font-size: 10.5px; color: #64748b; word-wrap: break-word; }
+  .item-actions { margin-top: 6px; padding-top: 5px; border-top: 1px dashed #e2e8f0; text-align: left; }
+  .mini-btn {
+    display: inline-block; padding: 3px 8px; border-radius: 5px; font-family: inherit;
+    font-size: 10.5px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1;
+    background: #f8fafc; color: #334155; margin-right: 4px;
+  }
+  .mini-btn:hover { background: #e2e8f0; }
+  .mini-btn-ins { background: #0f766e; border-color: #0f766e; color: #ffffff; }
+  .mini-btn-ins:hover { background: #0d9488; }
+  .mini-btn-del { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+  .mini-btn-del:hover { background: #fee2e2; }
+  .status-banner {
+    padding: 7px 10px; font-size: 11px; font-weight: 700; text-align: center;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .sb-ok { background: #ecfdf5; color: #065f46; border-bottom-color: #a7f3d0; }
+  .sb-warn { background: #fffbeb; color: #92400e; border-bottom-color: #fde68a; }
+  .sb-err { background: #fef2f2; color: #991b1b; border-bottom-color: #fecaca; }
+  .err-box {
+    background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px;
+    padding: 10px; color: #991b1b; font-size: 11px; text-align: center; margin-bottom: 8px;
+  }
   .empty-box { text-align: center; color: #94a3b8; font-size: 11px; padding: 14px 8px; }
 
   .record-pre {
     white-space: pre-wrap; word-wrap: break-word; font-family: inherit; font-size: 11.5px;
     color: #1e293b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
-    padding: 9px; margin: 0 0 8px 0; min-height: 110px; max-height: 240px; overflow-y: auto;
+    padding: 9px; margin: 0 0 8px 0;
   }
   .mb6 { margin-bottom: 6px; }
   .hidden { display: none !important; }
@@ -2307,6 +2622,7 @@ namespace ManzoumaWordHelper
         </div>
       </div>
     </div>
+    <div class=""status-banner hidden"" id=""statusBanner""></div>
   </div>
 
   <div class=""app-body-row"">
@@ -2387,16 +2703,19 @@ namespace ManzoumaWordHelper
             <div class=""g-cell"" style=""width:35%;""><button type=""button"" class=""btn btn-print"" onclick=""callExt('ExpandSnippetsInWord')"">توسيع الكل</button></div>
           </div>
         </div>
-        <div id=""snipList""></div>
-        <div class=""card"">
-          <div style=""font-size:11px;font-weight:700;color:#334155;margin-bottom:6px;"">＋ إضافة اختصار خاص جديد</div>
+        <div class=""card"" id=""snippetFormCard"">
+          <div style=""font-size:11px;font-weight:700;color:#334155;margin-bottom:6px;"" id=""snipFormTitle"">＋ إضافة اختصار خاص جديد</div>
           <div class=""grid-2"">
             <div class=""g-cell"" style=""width:32%;""><input type=""text"" class=""inp"" id=""custCode"" dir=""ltr"" value=""#"" placeholder=""#code"" /></div>
             <div class=""g-cell"" style=""width:68%;""><input type=""text"" class=""inp"" id=""custTitle"" placeholder=""اسم الاختصار..."" /></div>
           </div>
           <div class=""mb6""><textarea class=""txt"" id=""custText"" placeholder=""النص الطبي الذي سيتم إدراجه...""></textarea></div>
-          <button type=""button"" class=""btn btn-print"" onclick=""onAddCustomSnippet()"">حفظ الاختصار</button>
+          <div class=""grid-2"">
+            <div class=""g-cell"" style=""width:70%;""><button type=""button"" class=""btn btn-final"" id=""snipSubmitBtn"" onclick=""onSubmitSnippetForm()"">حفظ الاختصار</button></div>
+            <div class=""g-cell hidden"" id=""snipCancelCell"" style=""width:30%;""><button type=""button"" class=""btn btn-soft"" onclick=""onCancelEditSnippet()"">إلغاء</button></div>
+          </div>
         </div>
+        <div id=""snipList""></div>
       </div>
 
       <!-- Panel: Priors -->
@@ -2406,11 +2725,13 @@ namespace ManzoumaWordHelper
 
       <!-- Panel: Patient Record -->
       <div class=""tab-panel"" id=""panel_record"">
+        <div id=""recordErrBox"" class=""hidden""></div>
         <div class=""card"">
-          <pre class=""record-pre"" id=""recordBox"">جاري تحميل بطاقة المريض...</pre>
+          <pre class=""record-pre"" id=""recordHeaderBox"">جاري تحميل بطاقة المريض...</pre>
           <div class=""mb6""><textarea class=""txt"" id=""recordNote"" placeholder=""أضف ملاحظة طبية للملف الدائم...""></textarea></div>
           <button type=""button"" class=""btn btn-final"" onclick=""onSaveRecordNote()"">حفظ ملاحظة بالملف الدائم</button>
         </div>
+        <div id=""recordNotesList""></div>
       </div>
     </div>
   </div>
@@ -2420,7 +2741,8 @@ namespace ManzoumaWordHelper
 var APP = {
   state: null,
   activeTab: 'templates',
-  tplScope: 'personal'
+  tplScope: 'personal',
+  editingSnippetIndex: -1
 };
 
 function esc(s) {
@@ -2428,13 +2750,14 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/""/g, '&quot;');
 }
 
-function callExt(fn, a, b, c) {
+function callExt(fn, a, b, c, d) {
   try {
     if (!window.external || !window.external[fn]) return;
     if (arguments.length === 1) window.external[fn]();
     else if (arguments.length === 2) window.external[fn](a);
     else if (arguments.length === 3) window.external[fn](a, b);
-    else window.external[fn](a, b, c);
+    else if (arguments.length === 4) window.external[fn](a, b, c);
+    else window.external[fn](a, b, c, d);
   } catch (e) {}
 }
 
@@ -2474,12 +2797,48 @@ function onInsertQuickCode() {
   inp.value = '';
 }
 
-function onAddCustomSnippet() {
+function onSubmitSnippetForm() {
   var c = document.getElementById('custCode');
   var t = document.getElementById('custTitle');
   var b = document.getElementById('custText');
-  callExt('AddCustomSnippet', c.value || '', t.value || '', b.value || '');
-  c.value = '#'; t.value = ''; b.value = '';
+  if (APP.editingSnippetIndex >= 0) {
+    callExt('UpdateSnippet', APP.editingSnippetIndex, c.value || '', t.value || '', b.value || '');
+    onCancelEditSnippet();
+  } else {
+    callExt('AddCustomSnippet', c.value || '', t.value || '', b.value || '');
+    c.value = '#'; t.value = ''; b.value = '';
+  }
+}
+
+function onEditSnippet(idx) {
+  var st = APP.state;
+  if (!st || !st.snippets || idx < 0 || idx >= st.snippets.length) return;
+  var s = st.snippets[idx];
+  APP.editingSnippetIndex = idx;
+  document.getElementById('custCode').value = s.code || '#';
+  document.getElementById('custTitle').value = s.title || '';
+  document.getElementById('custText').value = s.text || '';
+  document.getElementById('snipFormTitle').innerText = '✎ تعديل الاختصار: ' + (s.code || '');
+  document.getElementById('snipSubmitBtn').innerText = 'حفظ التعديل ✓';
+  document.getElementById('snipCancelCell').className = 'g-cell';
+  try { document.getElementById('snippetFormCard').scrollIntoView(true); } catch (e) {}
+}
+
+function onCancelEditSnippet() {
+  APP.editingSnippetIndex = -1;
+  document.getElementById('custCode').value = '#';
+  document.getElementById('custTitle').value = '';
+  document.getElementById('custText').value = '';
+  document.getElementById('snipFormTitle').innerText = '＋ إضافة اختصار خاص جديد';
+  document.getElementById('snipSubmitBtn').innerText = 'حفظ الاختصار';
+  document.getElementById('snipCancelCell').className = 'g-cell hidden';
+}
+
+function onDeleteSnippet(idx, code) {
+  if (confirm('هل تريد حذف الاختصار ' + (code || '') + '؟')) {
+    if (APP.editingSnippetIndex === idx) onCancelEditSnippet();
+    callExt('DeleteSnippet', idx);
+  }
 }
 
 function onSaveRecordNote() {
@@ -2516,30 +2875,73 @@ function renderSnippets() {
   for (var i = 0; i < list.length; i++) {
     var s = list[i];
     var preview = s.text && s.text.length > 95 ? s.text.substring(0, 95) + '...' : (s.text || '');
-    html += '<button type=""button"" class=""item-card"" onclick=""callExt(\'InsertSnippetByIndex\',' + s.index + ')"">' +
+    html += '<div class=""item-card"" style=""cursor:default;"">' +
       '<div class=""item-title""><span class=""item-code"">' + esc(s.code) + '</span>' + esc(s.title) + '</div>' +
       '<div class=""item-body"">' + esc(preview) + '</div>' +
-      '</button>';
+      '<div class=""item-actions"">' +
+        '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'InsertSnippetByIndex\',' + s.index + ')"">إدراج</button>' +
+        '<button type=""button"" class=""mini-btn"" onclick=""onEditSnippet(' + s.index + ')"">تعديل</button>' +
+        '<button type=""button"" class=""mini-btn mini-btn-del"" onclick=""onDeleteSnippet(' + s.index + ',\'' + esc(s.code).replace(/'/g, '') + '\')"">حذف</button>' +
+      '</div>' +
+      '</div>';
   }
-  if (!html) html = '<div class=""empty-box"">لا توجد اختصارات متاحة.</div>';
+  if (!html) html = '<div class=""empty-box"">لا توجد اختصارات متاحة. أضف اختصاراً جديداً من النموذج أعلاه.</div>';
   document.getElementById('snipList').innerHTML = html;
 }
 
 function renderPriors() {
   var st = APP.state;
   if (!st) return;
+  if (st.priorsError) {
+    document.getElementById('priorsList').innerHTML =
+      '<div class=""err-box""><div class=""mb6"">' + esc(st.priorsError) + '</div>' +
+      '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'RefreshContext\')"">↻ إعادة المحاولة</button></div>';
+    return;
+  }
   var list = st.priors || [];
   var html = '';
   for (var i = 0; i < list.length; i++) {
     var p = list[i];
-    var preview = p.summary && p.summary.length > 110 ? p.summary.substring(0, 110) + '...' : (p.summary || '');
-    html += '<button type=""button"" class=""item-card"" onclick=""callExt(\'InsertPriorByIndex\',' + p.index + ')"">' +
-      '<div class=""item-title"">' + esc(p.title) + '</div>' +
-      '<div class=""item-body"">' + esc(preview || 'اضغط لإدراج ملخص السجل في التقرير') + '</div>' +
-      '</button>';
+    var preview = p.summary && p.summary.length > 130 ? p.summary.substring(0, 130) + '...' : (p.summary || '');
+    html += '<div class=""item-card"" style=""cursor:default;"">' +
+      '<div class=""item-title"">' + (p.modality ? '<span class=""item-mod"">' + esc(p.modality) + '</span>' : '') + esc(p.title) + (p.date ? ' <span class=""item-mod"">' + esc(p.date) + '</span>' : '') + '</div>' +
+      '<div class=""item-body"">' + esc(preview || 'لا يوجد ملخص مكتوب لهذا الفحص.') + '</div>' +
+      '<div class=""item-actions"">' +
+        '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'InsertPriorByIndex\',' + p.index + ')"">إدراج في Word</button>' +
+      '</div>' +
+      '</div>';
   }
-  if (!html) html = '<div class=""empty-box"">لا توجد سجلات سابقة مسجلة لهذا المريض.</div>';
+  if (!html) html = '<div class=""empty-box"">لا توجد فحوصات سابقة مسجلة لهذا المريض.</div>';
   document.getElementById('priorsList').innerHTML = html;
+}
+
+function renderRecord() {
+  var st = APP.state;
+  if (!st) return;
+  var errEl = document.getElementById('recordErrBox');
+  if (st.recordError) {
+    errEl.className = 'err-box';
+    errEl.innerHTML = '<div class=""mb6"">' + esc(st.recordError) + '</div>' +
+      '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'RefreshContext\')"">↻ إعادة المحاولة</button>';
+  } else {
+    errEl.className = 'hidden';
+    errEl.innerHTML = '';
+  }
+  document.getElementById('recordHeaderBox').innerText = st.patientRecordHeader || 'لا توجد بيانات بطاقة مريض متاحة حالياً.';
+  var notes = st.recordNotes || [];
+  var html = '';
+  for (var i = 0; i < notes.length; i++) {
+    var n = notes[i];
+    html += '<div class=""item-card"" style=""cursor:default;"">' +
+      '<div class=""item-title"">' + esc(n.author || 'ملاحظة طبية') + (n.createdAt ? ' <span class=""item-mod"">' + esc(n.createdAt) + '</span>' : '') + '</div>' +
+      '<div class=""item-body"">' + esc(n.body) + '</div>' +
+      '<div class=""item-actions"">' +
+        '<button type=""button"" class=""mini-btn mini-btn-ins"" onclick=""callExt(\'InsertRecordNoteByIndex\',' + n.index + ')"">إدراج في Word</button>' +
+      '</div>' +
+      '</div>';
+  }
+  if (!html) html = '<div class=""empty-box"">لا توجد ملاحظات مسجلة في الملف الدائم حتى الآن.</div>';
+  document.getElementById('recordNotesList').innerHTML = html;
 }
 
 function renderApp(jsonStr) {
@@ -2552,6 +2954,15 @@ function renderApp(jsonStr) {
     var syncPill = document.getElementById('syncPill');
     syncPill.innerText = st.syncText || '';
     syncPill.className = 'sync-pill' + (st.syncOk ? '' : ' err');
+
+    var sb = document.getElementById('statusBanner');
+    if (st.statusBannerText) {
+      var sbType = st.statusBannerType === 'err' ? 'sb-err' : (st.statusBannerType === 'warn' ? 'sb-warn' : 'sb-ok');
+      sb.innerText = st.statusBannerText;
+      sb.className = 'status-banner ' + sbType;
+    } else {
+      sb.className = 'status-banner hidden';
+    }
 
     var pinBtn = document.getElementById('pinBtn');
     pinBtn.className = 'pill-btn' + (st.topMost ? ' pin-on' : '');
@@ -2613,11 +3024,11 @@ function renderApp(jsonStr) {
     document.getElementById('cntCenter').innerText = String(cCount);
     document.getElementById('cntTpl').innerText = String(pCount + cCount);
     document.getElementById('cntPriors').innerText = String((st.priors || []).length);
-    document.getElementById('recordBox').innerText = st.patientRecordText || 'لا توجد ملاحظات مسجلة في الملف الدائم.';
 
     renderTemplates();
     renderSnippets();
     renderPriors();
+    renderRecord();
   } catch (e) {}
 }
 

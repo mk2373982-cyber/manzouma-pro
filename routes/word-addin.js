@@ -360,6 +360,125 @@ function createWordAddinRouter({
     }
   });
 
+  // ── Doctor Personal Snippets CRUD (Token-scoped for Word Helper) ──────────
+  router.get('/studies/:id/snippets', authenticateWordAddinRead, async (req, res) => {
+    try {
+      const id = parsePositiveId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'معرّف الفحص غير صالح.' });
+      const rows = await db.all(
+        `SELECT id, code, title, modality, text, updated_at
+         FROM doctor_snippets
+         WHERE user_id = ?
+         ORDER BY updated_at DESC, id DESC`,
+        [req.user.id]
+      );
+      res.json({
+        ok: true,
+        snippets: (rows || []).map((r) => ({
+          id: Number(r.id),
+          code: r.code,
+          title: r.title,
+          modality: r.modality || 'Custom',
+          text: r.text || '',
+          custom: true
+        }))
+      });
+    } catch (err) {
+      financeFail(res, err, 'تعذر تحميل الاختصارات الشخصية.');
+    }
+  });
+
+  router.post('/studies/:id/snippets', authenticateWordLaunchOrSession, async (req, res) => {
+    try {
+      const id = parsePositiveId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'معرّف الفحص غير صالح.' });
+      let code = cleanText(req.body?.code || '', 60).replace(/\s+/g, '');
+      if (!code) return res.status(400).json({ error: 'يرجى إدخال كود الاختصار (مثل #nl).' });
+      if (!code.startsWith('#')) code = `#${code}`;
+      const title = cleanText(req.body?.title || code, 140) || code;
+      const modality = cleanText(req.body?.modality || 'Custom', 40) || 'Custom';
+      const text = String(req.body?.text || '').trim().slice(0, 8000);
+      if (!text) return res.status(400).json({ error: 'يرجى إدخال نص الاختصار.' });
+
+      await db.run(
+        `INSERT INTO doctor_snippets (user_id, code, title, modality, text, updated_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id, code) DO UPDATE SET
+           title = excluded.title,
+           modality = excluded.modality,
+           text = excluded.text,
+           updated_at = CURRENT_TIMESTAMP`,
+        [req.user.id, code, title, modality, text]
+      );
+      const saved = await db.get(
+        `SELECT id, code, title, modality, text FROM doctor_snippets WHERE user_id = ? AND code = ?`,
+        [req.user.id, code]
+      );
+      res.status(201).json({
+        ok: true,
+        snippet: {
+          id: Number(saved.id),
+          code: saved.code,
+          title: saved.title,
+          modality: saved.modality || 'Custom',
+          text: saved.text || '',
+          custom: true
+        }
+      });
+    } catch (err) {
+      financeFail(res, err, 'تعذر حفظ الاختصار الجديد.');
+    }
+  });
+
+  router.put('/studies/:id/snippets/:snippetId', authenticateWordLaunchOrSession, async (req, res) => {
+    try {
+      const id = parsePositiveId(req.params.id);
+      const snippetId = parsePositiveId(req.params.snippetId);
+      if (!id || !snippetId) return res.status(400).json({ error: 'معرّف غير صالح.' });
+      const existing = await db.get(
+        `SELECT id FROM doctor_snippets WHERE id = ? AND user_id = ?`,
+        [snippetId, req.user.id]
+      );
+      if (!existing) return res.status(404).json({ error: 'الاختصار غير موجود.' });
+
+      let code = cleanText(req.body?.code || '', 60).replace(/\s+/g, '');
+      if (!code) return res.status(400).json({ error: 'يرجى إدخال كود الاختصار.' });
+      if (!code.startsWith('#')) code = `#${code}`;
+      const title = cleanText(req.body?.title || code, 140) || code;
+      const modality = cleanText(req.body?.modality || 'Custom', 40) || 'Custom';
+      const text = String(req.body?.text || '').trim().slice(0, 8000);
+      if (!text) return res.status(400).json({ error: 'يرجى إدخال نص الاختصار.' });
+
+      await db.run(
+        `UPDATE doctor_snippets
+         SET code = ?, title = ?, modality = ?, text = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND user_id = ?`,
+        [code, title, modality, text, snippetId, req.user.id]
+      );
+      res.json({
+        ok: true,
+        snippet: { id: snippetId, code, title, modality, text, custom: true }
+      });
+    } catch (err) {
+      financeFail(res, err, 'تعذر تعديل الاختصار.');
+    }
+  });
+
+  router.delete('/studies/:id/snippets/:snippetId', authenticateWordLaunchOrSession, async (req, res) => {
+    try {
+      const id = parsePositiveId(req.params.id);
+      const snippetId = parsePositiveId(req.params.snippetId);
+      if (!id || !snippetId) return res.status(400).json({ error: 'معرّف غير صالح.' });
+      await db.run(
+        `DELETE FROM doctor_snippets WHERE id = ? AND user_id = ?`,
+        [snippetId, req.user.id]
+      );
+      res.json({ ok: true, deleted_id: snippetId });
+    } catch (err) {
+      financeFail(res, err, 'تعذر حذف الاختصار.');
+    }
+  });
+
   // Direct Draft / Partial / Final action from the Word Add-in sidebar
   router.post('/studies/:id/report-action', authenticateWordLaunchOrSession, studyMutationLock, async (req, res) => {
     let written = null;

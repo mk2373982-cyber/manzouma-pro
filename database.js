@@ -914,6 +914,20 @@ async function createExtensionTablesIfNeeded() {
     await run(`ALTER TABLE word_launch_tokens ADD COLUMN finalized_at DATETIME DEFAULT NULL`);
   }
   await run(`CREATE INDEX IF NOT EXISTS idx_word_launch_tokens_study ON word_launch_tokens(study_id, expires_at)`);
+
+  await run(`CREATE TABLE IF NOT EXISTS doctor_snippets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    title TEXT NOT NULL,
+    modality TEXT NOT NULL DEFAULT 'Custom',
+    text TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, code),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_doctor_snippets_user ON doctor_snippets(user_id, code)`);
 }
 
 async function migrateCenterSettingsFacilityTypeIfNeeded() {
