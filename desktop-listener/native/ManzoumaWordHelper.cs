@@ -306,154 +306,459 @@ namespace ManzoumaWordHelper
             Text = "MedCore / Manzouma — المساعد الطبي الذكي (" + GetRuntimeDiagnosticsTag() + ")";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = true;
-            Font = new Font("Tahoma", 8.5f);
-            BackColor = Color.FromArgb(241, 245, 249);
+            Font = new Font("Segoe UI", 9f);
+            BackColor = Color.FromArgb(248, 250, 252);
+            ForeColor = Color.FromArgb(15, 23, 42);
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             StartPosition = FormStartPosition.Manual;
 
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(area.Left, area.Top);
-            Size = new Size(360, area.Height);
-            MinimumSize = new Size(310, 480);
+            Size = new Size(380, area.Height);
+            MinimumSize = new Size(340, 520);
+
+            Color cBg = Color.FromArgb(248, 250, 252);       // #F8FAFC
+            Color cHeader = Color.FromArgb(15, 23, 42);      // #0F172A
+            Color cPrimary = Color.FromArgb(15, 118, 110);   // #0F766E
+            Color cPrimaryHover = Color.FromArgb(13, 148, 136); // #0D9488
+            Color cDarkBtn = Color.FromArgb(30, 41, 59);     // #1E293B
+            Color cDarkHover = Color.FromArgb(51, 65, 85);   // #334155
+            Color cSoftBg = Color.FromArgb(241, 245, 249);   // #F1F5F9
+            Color cSoftHover = Color.FromArgb(226, 232, 240); // #E2E8F0
+            Color cBorder = Color.FromArgb(226, 232, 240);   // #E2E8F0
+            Color cMuted = Color.FromArgb(100, 116, 139);    // #64748B
 
             // Top bar
-            var topBar = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(11, 31, 58), Padding = new Padding(8, 0, 8, 0) };
-            _lblBrand = new Label { Text = "⚡ MedCore — المساعد الطبي", ForeColor = Color.White, Font = new Font("Tahoma", 9f, FontStyle.Bold), AutoSize = true, Dock = DockStyle.Left, TextAlign = ContentAlignment.MiddleLeft };
-            _lblSyncStatus = new Label { Text = "جاري التحميل...", ForeColor = Color.FromArgb(153, 246, 228), Font = new Font("Tahoma", 8f, FontStyle.Bold), AutoSize = true, Dock = DockStyle.Right, TextAlign = ContentAlignment.MiddleRight };
+            var topBar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                BackColor = cHeader,
+                Padding = new Padding(12, 0, 12, 0)
+            };
+            _lblBrand = new Label
+            {
+                Text = "⚡ MedCore — المساعد الطبي",
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                AutoSize = true,
+                Dock = DockStyle.Left,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            _lblSyncStatus = new Label
+            {
+                Text = "جاري التحميل...",
+                ForeColor = Color.FromArgb(153, 246, 228),
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                AutoSize = true,
+                Dock = DockStyle.Right,
+                TextAlign = ContentAlignment.MiddleRight
+            };
             topBar.Controls.Add(_lblSyncStatus);
             topBar.Controls.Add(_lblBrand);
 
-            // Case Card
-            var casePanel = new Panel { Dock = DockStyle.Top, Height = 222, BackColor = Color.White, Padding = new Padding(8) };
-            _lblPhysioBanner = new Label { Text = "", Font = new Font("Tahoma", 8f, FontStyle.Bold), BackColor = Color.FromArgb(238, 242, 255), ForeColor = Color.FromArgb(55, 48, 163), TextAlign = ContentAlignment.MiddleCenter, Location = new Point(8, 194), Size = new Size(328, 22), Visible = false };
-            _lblPatientName = new Label { Text = "جاري تحميل بيانات الحالة...", Font = new Font("Tahoma", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(15, 23, 42), Location = new Point(8, 8), Size = new Size(235, 22), AutoEllipsis = true };
-            _lblStageBadge = new Label { Text = "قيد التحميل", Font = new Font("Tahoma", 7.5f, FontStyle.Bold), BackColor = Color.FromArgb(226, 232, 240), ForeColor = Color.FromArgb(51, 65, 85), TextAlign = ContentAlignment.MiddleCenter, Location = new Point(250, 8), Size = new Size(85, 20) };
-            _lblMeta = new Label { Text = "—", Font = new Font("Tahoma", 8f), ForeColor = Color.FromArgb(71, 85, 105), Location = new Point(8, 34), Size = new Size(328, 22), AutoEllipsis = true };
+            // Case Card (clean white card with subtle bottom divider)
+            var casePanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Color.White,
+                Padding = new Padding(12, 10, 12, 10)
+            };
+            var caseDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
 
-            var lblSig = new Label { Text = "التوقيع:", Location = new Point(8, 64), Size = new Size(48, 22), TextAlign = ContentAlignment.MiddleRight };
-            _txtSignature = new TextBox { Text = _cfg.Signature ?? "", Location = new Point(60, 62), Size = new Size(276, 24) };
+            var caseStack = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 7,
+                BackColor = Color.White,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+            caseStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
-            var btnDraft = MakeActionBtn("Draft", Color.FromArgb(241, 245, 249), Color.FromArgb(15, 23, 42), 8, 94, 78);
-            var btnPartial = MakeActionBtn("Partial", Color.FromArgb(254, 243, 199), Color.FromArgb(146, 64, 14), 92, 94, 78);
-            _btnFinal = MakeActionBtn("اعتماد ✓", Color.FromArgb(15, 118, 110), Color.White, 176, 94, 78);
-            var btnPrint = MakeActionBtn("Print 🖨", Color.FromArgb(15, 59, 104), Color.White, 260, 94, 76);
+            // Row 0: Patient Name + Stage Badge
+            var headerRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 4)
+            };
+            headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _lblPatientName = new Label
+            {
+                Text = "جاري تحميل بيانات الحالة...",
+                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(15, 23, 42),
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true,
+                Height = 24,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            _lblStageBadge = new Label
+            {
+                Text = "قيد التحميل",
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Bold),
+                BackColor = cSoftBg,
+                ForeColor = Color.FromArgb(51, 65, 85),
+                TextAlign = ContentAlignment.MiddleCenter,
+                AutoSize = false,
+                Size = new Size(92, 22),
+                Margin = new Padding(6, 1, 0, 0)
+            };
+            headerRow.Controls.Add(_lblPatientName, 0, 0);
+            headerRow.Controls.Add(_lblStageBadge, 1, 0);
+
+            // Row 1: Meta Info
+            _lblMeta = new Label
+            {
+                Text = "—",
+                Font = new Font("Segoe UI", 8.2f),
+                ForeColor = cMuted,
+                Dock = DockStyle.Fill,
+                Height = 20,
+                AutoEllipsis = true,
+                Margin = new Padding(0, 0, 0, 8)
+            };
+
+            // Row 2: Signature Input
+            var sigRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 8)
+            };
+            sigRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            sigRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            var lblSig = new Label
+            {
+                Text = "التوقيع:",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(51, 65, 85),
+                AutoSize = true,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0, 4, 6, 0)
+            };
+            _txtSignature = new TextBox
+            {
+                Text = _cfg.Signature ?? "",
+                Dock = DockStyle.Fill,
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Segoe UI", 9f),
+                BackColor = cBg,
+                ForeColor = Color.FromArgb(15, 23, 42)
+            };
+            sigRow.Controls.Add(lblSig, 0, 0);
+            sigRow.Controls.Add(_txtSignature, 1, 0);
+
+            // Row 3: Primary Action Row (Draft / Partial / Final / Print)
+            var actionRow1 = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                Height = 38,
+                ColumnCount = 4,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            for (int i = 0; i < 4; i++) actionRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+
+            var btnDraft = MakeStyledBtn("Draft", cSoftBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
+            var btnPartial = MakeStyledBtn("Partial", Color.FromArgb(254, 243, 199), Color.FromArgb(146, 64, 14), Color.FromArgb(253, 230, 138), Color.FromArgb(252, 211, 77));
+            _btnFinal = MakeStyledBtn("اعتماد ✓", cPrimary, Color.White, cPrimaryHover, cPrimary);
+            var btnPrint = MakeStyledBtn("Print 🖨", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
 
             btnDraft.Click += (s, e) => SyncReportFromButton("draft", false);
             btnPartial.Click += (s, e) => SyncReportFromButton("partial", false);
             _btnFinal.Click += (s, e) => FinalizeReport();
             btnPrint.Click += (s, e) => PrintFinalReport();
 
-            var btnGuard = MakeActionBtn("🛡 فحص الجودة", Color.FromArgb(248, 250, 252), Color.FromArgb(30, 41, 59), 8, 134, 112);
-            _btnPacs = MakeActionBtn("🩻 صور PACS", Color.FromArgb(240, 253, 250), Color.FromArgb(15, 118, 110), 126, 134, 112);
+            actionRow1.Controls.Add(btnDraft, 0, 0);
+            actionRow1.Controls.Add(btnPartial, 1, 0);
+            actionRow1.Controls.Add(_btnFinal, 2, 0);
+            actionRow1.Controls.Add(btnPrint, 3, 0);
+
+            // Row 4: Secondary Tools Row (Guard / PACS or Specialty / Refresh)
+            var actionRow2 = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                Height = 34,
+                ColumnCount = 3,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
+            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
+            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28f));
+
+            var btnGuard = MakeStyledBtn("🛡 فحص الجودة", cBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
+            var midSlot = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
+            _btnPacs = MakeStyledBtn("🩻 صور PACS", Color.FromArgb(240, 253, 250), cPrimary, Color.FromArgb(204, 251, 241), Color.FromArgb(153, 246, 228));
             _btnPacs.Visible = false;
-            _btnSpecialtyAction = MakeActionBtn("إدراج جدول", Color.FromArgb(238, 242, 255), Color.FromArgb(49, 46, 129), 126, 134, 112);
+            _btnSpecialtyAction = MakeStyledBtn("إدراج جدول", Color.FromArgb(238, 242, 255), Color.FromArgb(49, 46, 129), Color.FromArgb(224, 231, 255), Color.FromArgb(199, 210, 254));
             _btnSpecialtyAction.Visible = false;
-            var btnRefresh = MakeActionBtn("↻ تحديث", Color.FromArgb(248, 250, 252), Color.FromArgb(30, 41, 59), 244, 134, 92);
+            midSlot.Controls.Add(_btnPacs);
+            midSlot.Controls.Add(_btnSpecialtyAction);
+            var btnRefresh = MakeStyledBtn("↻ تحديث", cBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
 
             btnGuard.Click += (s, e) => RunClinicalGuard();
             _btnPacs.Click += (s, e) => OpenSafeHttpUrl(_pacsUrl);
             _btnSpecialtyAction.Click += (s, e) => RunSpecialtyInsertAction();
             btnRefresh.Click += (s, e) => LoadContextAsync();
 
-            var lblHint = new Label { Text = "يتم الحفظ تلقائياً عند الضغط على Ctrl+S داخل Word", Font = new Font("Tahoma", 7.5f), ForeColor = Color.FromArgb(100, 116, 139), Location = new Point(8, 172), Size = new Size(328, 18) };
+            actionRow2.Controls.Add(btnGuard, 0, 0);
+            actionRow2.Controls.Add(midSlot, 1, 0);
+            actionRow2.Controls.Add(btnRefresh, 2, 0);
 
-            casePanel.Controls.AddRange(new Control[] {
-                _lblPatientName, _lblStageBadge, _lblMeta, lblSig, _txtSignature,
-                btnDraft, btnPartial, _btnFinal, btnPrint,
-                btnGuard, _btnPacs, _btnSpecialtyAction, btnRefresh, lblHint, _lblPhysioBanner
-            });
+            // Row 5: Auto-save hint
+            var lblHint = new Label
+            {
+                Text = "يتم الحفظ والمزامنة تلقائياً عند الضغط على Ctrl+S داخل Word",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = cMuted,
+                Dock = DockStyle.Fill,
+                Height = 18,
+                Margin = new Padding(0, 2, 0, 2)
+            };
 
-            // Tabs
-            _tabs = new TabControl { Dock = DockStyle.Fill };
+            // Row 6: Physio package banner (optional)
+            _lblPhysioBanner = new Label
+            {
+                Text = "",
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                BackColor = Color.FromArgb(238, 242, 255),
+                ForeColor = Color.FromArgb(55, 48, 163),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Dock = DockStyle.Fill,
+                Height = 26,
+                Margin = new Padding(0, 4, 0, 0),
+                Visible = false
+            };
+
+            caseStack.Controls.Add(headerRow, 0, 0);
+            caseStack.Controls.Add(_lblMeta, 0, 1);
+            caseStack.Controls.Add(sigRow, 0, 2);
+            caseStack.Controls.Add(actionRow1, 0, 3);
+            caseStack.Controls.Add(actionRow2, 0, 4);
+            caseStack.Controls.Add(lblHint, 0, 5);
+            caseStack.Controls.Add(_lblPhysioBanner, 0, 6);
+            casePanel.Controls.Add(caseStack);
+
+            // Tabs container with padding
+            var tabsHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 8, 8, 8), BackColor = cBg };
+            _tabs = new TabControl
+            {
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Padding = new Point(10, 5)
+            };
 
             // Tab 1: Templates
-            var tabTpl = new TabPage("القوالب");
-            var tplTop = new Panel { Dock = DockStyle.Top, Height = 96, Padding = new Padding(6), BackColor = Color.White };
-            _rbPersonalTpl = new RadioButton { Text = "قوالبي الخاصة", Checked = true, Location = new Point(8, 6), AutoSize = true };
-            _rbCenterTpl = new RadioButton { Text = "قوالب المركز", Location = new Point(120, 6), AutoSize = true };
-            _cmbModFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(225, 4), Size = new Size(100, 24) };
+            var tabTpl = new TabPage("القوالب") { BackColor = cBg, Padding = new Padding(0) };
+            var tplTop = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                ColumnCount = 1,
+                RowCount = 3,
+                Padding = new Padding(10, 8, 10, 8),
+                BackColor = Color.White
+            };
+            tplTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+            var tplFilterRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 0, 0, 6) };
+            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _rbPersonalTpl = new RadioButton { Text = "قوالبي الخاصة", Checked = true, AutoSize = true, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 3, 10, 0) };
+            _rbCenterTpl = new RadioButton { Text = "قوالب المركز", AutoSize = true, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 3, 10, 0) };
+            _cmbModFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.5f), FlatStyle = FlatStyle.Flat };
             _cmbModFilter.Items.AddRange(new object[] { "الكل", "CT", "MRI", "US", "X-Ray" });
             _cmbModFilter.SelectedIndex = 0;
             _rbPersonalTpl.CheckedChanged += (s, e) => RenderTemplates();
             _rbCenterTpl.CheckedChanged += (s, e) => RenderTemplates();
             _cmbModFilter.SelectedIndexChanged += (s, e) => RenderTemplates();
+            tplFilterRow.Controls.Add(_rbPersonalTpl, 0, 0);
+            tplFilterRow.Controls.Add(_rbCenterTpl, 1, 0);
+            tplFilterRow.Controls.Add(_cmbModFilter, 2, 0);
 
-            _txtNewTplTitle = new TextBox { Location = new Point(8, 34), Size = new Size(210, 22) };
-            var btnSaveSelTpl = MakeActionBtn("＋ حفظ المحدد كقالب", Color.FromArgb(15, 118, 110), Color.White, 224, 32, 105);
-            btnSaveSelTpl.Height = 26;
-            btnSaveSelTpl.Font = new Font("Tahoma", 7.5f, FontStyle.Bold);
+            var tplSaveRow = new TableLayoutPanel { Dock = DockStyle.Fill, Height = 32, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 6) };
+            tplSaveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60f));
+            tplSaveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40f));
+            _txtNewTplTitle = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 3, 6, 3) };
+            var btnSaveSelTpl = MakeStyledBtn("＋ حفظ المحدد", cPrimary, Color.White, cPrimaryHover, cPrimary);
+            btnSaveSelTpl.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
             btnSaveSelTpl.Click += (s, e) => SaveWordSelectionAsTemplate();
+            tplSaveRow.Controls.Add(_txtNewTplTitle, 0, 0);
+            tplSaveRow.Controls.Add(btnSaveSelTpl, 1, 0);
 
-            var lblTplSub = new Label { Text = "اضغط على أي قالب لإدراجه مباشرة عند المؤشر في Word:", Font = new Font("Tahoma", 7.5f), ForeColor = Color.FromArgb(100, 116, 139), Location = new Point(8, 66), Size = new Size(320, 18) };
-            tplTop.Controls.AddRange(new Control[] { _rbPersonalTpl, _rbCenterTpl, _cmbModFilter, _txtNewTplTitle, btnSaveSelTpl, lblTplSub });
+            var lblTplSub = new Label { Text = "اضغط على أي قالب لإدراجه مباشرة عند المؤشر في Word:", Font = new Font("Segoe UI", 7.8f), ForeColor = cMuted, Dock = DockStyle.Fill, Height = 18 };
+            tplTop.Controls.Add(tplFilterRow, 0, 0);
+            tplTop.Controls.Add(tplSaveRow, 0, 1);
+            tplTop.Controls.Add(lblTplSub, 0, 2);
 
-            _tplListPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6) };
+            var tplDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
+            _tplListPanel = MakeCardListPanel(cBg);
             tabTpl.Controls.Add(_tplListPanel);
+            tabTpl.Controls.Add(tplDivider);
             tabTpl.Controls.Add(tplTop);
 
             // Tab 2: Snippets #
-            var tabSnip = new TabPage("الاختصارات #");
-            var snipTop = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Color.White };
-            _txtQuickCode = new TextBox { Location = new Point(6, 8), Size = new Size(135, 23), RightToLeft = RightToLeft.No };
-            var btnInsertCode = MakeActionBtn("إدراج", Color.FromArgb(15, 118, 110), Color.White, 146, 6, 65);
-            btnInsertCode.Height = 26;
-            var btnExpandAll = MakeActionBtn("توسيع بالمستند", Color.FromArgb(15, 59, 104), Color.White, 216, 6, 112);
-            btnExpandAll.Height = 26;
+            var tabSnip = new TabPage("الاختصارات #") { BackColor = cBg, Padding = new Padding(0) };
+            var snipTop = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 46,
+                ColumnCount = 3,
+                RowCount = 1,
+                Padding = new Padding(8, 7, 8, 7),
+                BackColor = Color.White
+            };
+            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24f));
+            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34f));
+            _txtQuickCode = new TextBox { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9f), BackColor = cBg, Margin = new Padding(0, 3, 6, 3) };
+            var btnInsertCode = MakeStyledBtn("إدراج", cPrimary, Color.White, cPrimaryHover, cPrimary);
+            var btnExpandAll = MakeStyledBtn("توسيع بالمستند", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
             btnInsertCode.Click += (s, e) => InsertQuickSnippetCode();
             btnExpandAll.Click += (s, e) => ExpandSnippetsInWord();
-            snipTop.Controls.AddRange(new Control[] { _txtQuickCode, btnInsertCode, btnExpandAll });
+            snipTop.Controls.Add(_txtQuickCode, 0, 0);
+            snipTop.Controls.Add(btnInsertCode, 1, 0);
+            snipTop.Controls.Add(btnExpandAll, 2, 0);
 
-            var snipAdd = new Panel { Dock = DockStyle.Bottom, Height = 115, Padding = new Padding(6), BackColor = Color.White };
-            _txtCustomCode = new TextBox { Location = new Point(6, 6), Size = new Size(90, 22), RightToLeft = RightToLeft.No, Text = "#" };
-            _txtCustomTitle = new TextBox { Location = new Point(102, 6), Size = new Size(225, 22) };
-            _txtCustomText = new TextBox { Location = new Point(6, 33), Size = new Size(321, 42), Multiline = true };
-            var btnAddCustom = MakeActionBtn("＋ حفظ اختصار خاص", Color.FromArgb(51, 65, 85), Color.White, 6, 80, 321);
-            btnAddCustom.Height = 26;
+            var snipTopDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
+
+            var snipAdd = new TableLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                ColumnCount = 1,
+                RowCount = 3,
+                Padding = new Padding(8, 8, 8, 8),
+                BackColor = Color.White
+            };
+            snipAdd.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            var snipAddRow1 = new TableLayoutPanel { Dock = DockStyle.Fill, Height = 28, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 5) };
+            snipAddRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30f));
+            snipAddRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70f));
+            _txtCustomCode = new TextBox { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No, Text = "#", BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 1, 5, 1) };
+            _txtCustomTitle = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 1, 0, 1) };
+            snipAddRow1.Controls.Add(_txtCustomCode, 0, 0);
+            snipAddRow1.Controls.Add(_txtCustomTitle, 1, 0);
+            _txtCustomText = new TextBox { Dock = DockStyle.Fill, Height = 44, Multiline = true, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 0, 0, 6) };
+            var btnAddCustom = MakeStyledBtn("＋ حفظ اختصار خاص", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
+            btnAddCustom.Height = 30;
             btnAddCustom.Click += (s, e) => AddCustomSnippet();
-            snipAdd.Controls.AddRange(new Control[] { _txtCustomCode, _txtCustomTitle, _txtCustomText, btnAddCustom });
+            snipAdd.Controls.Add(snipAddRow1, 0, 0);
+            snipAdd.Controls.Add(_txtCustomText, 0, 1);
+            snipAdd.Controls.Add(btnAddCustom, 0, 2);
 
-            _snipListPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6) };
+            var snipBotDivider = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = cBorder };
+            _snipListPanel = MakeCardListPanel(cBg);
             tabSnip.Controls.Add(_snipListPanel);
+            tabSnip.Controls.Add(snipTopDivider);
             tabSnip.Controls.Add(snipTop);
+            tabSnip.Controls.Add(snipBotDivider);
             tabSnip.Controls.Add(snipAdd);
 
             // Tab 3: Priors
-            _tabPriors = new TabPage("السابقة");
-            _priorsPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6) };
+            _tabPriors = new TabPage("السابقة") { BackColor = cBg, Padding = new Padding(0) };
+            _priorsPanel = MakeCardListPanel(cBg);
             _tabPriors.Controls.Add(_priorsPanel);
 
             // Tab 4: Patient Record
-            var tabRecord = new TabPage("بطاقة المريض");
-            _rtbRecord = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.White, BorderStyle = BorderStyle.None };
-            var recBottom = new Panel { Dock = DockStyle.Bottom, Height = 88, Padding = new Padding(6), BackColor = Color.White };
-            _txtRecordNote = new TextBox { Location = new Point(6, 6), Size = new Size(321, 44), Multiline = true };
-            var btnSaveNote = MakeActionBtn("حفظ ملاحظة بالملف الدائم", Color.FromArgb(15, 59, 104), Color.White, 6, 54, 321);
-            btnSaveNote.Height = 26;
+            var tabRecord = new TabPage("بطاقة المريض") { BackColor = cBg, Padding = new Padding(0) };
+            _rtbRecord = new RichTextBox
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = new Font("Segoe UI", 9f),
+                BorderStyle = BorderStyle.None
+            };
+            var recDivider = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = cBorder };
+            var recBottom = new TableLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding(8, 8, 8, 8),
+                BackColor = Color.White
+            };
+            recBottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _txtRecordNote = new TextBox { Dock = DockStyle.Fill, Height = 46, Multiline = true, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 0, 0, 6) };
+            var btnSaveNote = MakeStyledBtn("حفظ ملاحظة بالملف الدائم", cPrimary, Color.White, cPrimaryHover, cPrimary);
+            btnSaveNote.Height = 30;
             btnSaveNote.Click += (s, e) => SavePatientRecordNote();
-            recBottom.Controls.AddRange(new Control[] { _txtRecordNote, btnSaveNote });
+            recBottom.Controls.Add(_txtRecordNote, 0, 0);
+            recBottom.Controls.Add(btnSaveNote, 0, 1);
             tabRecord.Controls.Add(_rtbRecord);
+            tabRecord.Controls.Add(recDivider);
             tabRecord.Controls.Add(recBottom);
 
             _tabs.TabPages.AddRange(new TabPage[] { tabTpl, tabSnip, _tabPriors, tabRecord });
+            tabsHost.Controls.Add(_tabs);
 
-            Controls.Add(_tabs);
+            Controls.Add(tabsHost);
+            Controls.Add(caseDivider);
             Controls.Add(casePanel);
             Controls.Add(topBar);
         }
 
-        Button MakeActionBtn(string text, Color bg, Color fg, int x, int y, int w)
+        Button MakeStyledBtn(string text, Color bg, Color fg, Color hoverBg, Color borderColor)
         {
-            return new Button
+            var btn = new Button
             {
                 Text = text,
                 BackColor = bg,
                 ForeColor = fg,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Tahoma", 8.2f, FontStyle.Bold),
-                Location = new Point(x, y),
-                Size = new Size(w, 32),
-                Cursor = Cursors.Hand
+                Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+                Dock = DockStyle.Fill,
+                Margin = new Padding(2, 1, 2, 1),
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
             };
+            btn.FlatAppearance.BorderSize = 1;
+            btn.FlatAppearance.BorderColor = borderColor;
+            btn.FlatAppearance.MouseOverBackColor = hoverBg;
+            btn.FlatAppearance.MouseDownBackColor = hoverBg;
+            return btn;
+        }
+
+        FlowLayoutPanel MakeCardListPanel(Color bg)
+        {
+            var flp = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                BackColor = bg,
+                Padding = new Padding(8, 8, 8, 8)
+            };
+            flp.SizeChanged += (s, e) => SyncCardWidths(flp);
+            return flp;
+        }
+
+        void SyncCardWidths(FlowLayoutPanel flp)
+        {
+            if (flp == null) return;
+            int w = Math.Max(220, flp.ClientSize.Width - flp.Padding.Horizontal - 6);
+            foreach (Control c in flp.Controls)
+            {
+                if (c is Button) c.Width = w;
+            }
         }
 
         void OnFormLoad(object sender, EventArgs e)
@@ -687,10 +992,44 @@ namespace ManzoumaWordHelper
             }
             catch { }
 
-            _wordDoc = existingDoc ?? _wordApp.Documents.Open(_docxPath);
-            try { _wordApp.Activate(); } catch { }
-            try { _wordDoc.Activate(); } catch { }
+            if (existingDoc != null)
+            {
+                _wordDoc = existingDoc;
+            }
+            else
+            {
+                try
+                {
+                    _wordDoc = _wordApp.Documents.Open(_docxPath);
+                }
+                catch (COMException comEx)
+                {
+                    FallbackShellOpenWord(comEx);
+                }
+                catch (TargetInvocationException tie)
+                {
+                    if (tie.InnerException is COMException)
+                        FallbackShellOpenWord(tie.InnerException);
+                    else
+                        throw;
+                }
+            }
+            try { if (_wordApp != null) _wordApp.Activate(); } catch { }
+            try { if (_wordDoc != null) _wordDoc.Activate(); } catch { }
             AttachWordBeforePrintHook();
+        }
+
+        void FallbackShellOpenWord(Exception comEx)
+        {
+            // Fallback for unactivated Office 2010 / restricted COM ("The Open method or property is not available because permission for this document is currently restricted")
+            LogWarning("OpenDocxInWord.COMFallback", comEx);
+            Process.Start(new ProcessStartInfo(_docxPath) { UseShellExecute = true });
+            Thread.Sleep(2000);
+            string attachErr;
+            if (!EnsureWordAttached(out attachErr))
+            {
+                LogWarning("OpenDocxInWord.ReattachAfterFallback", new Exception(attachErr));
+            }
         }
 
         void AttachWordBeforePrintHook()
@@ -1463,14 +1802,15 @@ namespace ManzoumaWordHelper
                     string dateVal = Convert.ToString(p.ContainsKey("created_at") ? p["created_at"] : (p.ContainsKey("study_date") ? p["study_date"] : ""));
                     string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : examLabel + " سابق") + (string.IsNullOrEmpty(dateVal) ? "" : " (" + dateVal + ")");
                     string summary = Convert.ToString(p.ContainsKey("summary") ? p["summary"] : (p.ContainsKey("report_summary") ? p["report_summary"] : ""));
-                    var card = MakeCardButton(title, summary, () => InsertTextIntoWord("\n[" + title + "]\n" + summary + "\n"));
+                    var card = MakeCardButton(title, summary, () => InsertTextIntoWord("\n[" + title + "]\n" + summary + "\n"), _priorsPanel);
                     _priorsPanel.Controls.Add(card);
                 }
             }
             else
             {
-                _priorsPanel.Controls.Add(new Label { Text = "لا توجد سجلات سابقة مسجلة.", AutoSize = true, ForeColor = Color.Gray, Padding = new Padding(8) });
+                _priorsPanel.Controls.Add(new Label { Text = "لا توجد سجلات سابقة مسجلة.", AutoSize = true, ForeColor = Color.FromArgb(100, 116, 139), Font = new Font("Segoe UI", 8.5f), Padding = new Padding(8) });
             }
+            SyncCardWidths(_priorsPanel);
         }
 
         void ApplyTemplates(Dictionary<string, object> tpls)
@@ -1501,8 +1841,9 @@ namespace ManzoumaWordHelper
                 string title = "[" + tMod + "] " + Convert.ToString(t.ContainsKey("title") ? t["title"] : "");
                 string rawHtml = Convert.ToString(t.ContainsKey("template_body") ? t["template_body"] : "");
                 string body = StripHtml(rawHtml);
-                _tplListPanel.Controls.Add(MakeCardButton(title, body, () => InsertHtmlIntoWord(rawHtml, body + "\n")));
+                _tplListPanel.Controls.Add(MakeCardButton(title, body, () => InsertHtmlIntoWord(rawHtml, body + "\n"), _tplListPanel));
             }
+            SyncCardWidths(_tplListPanel);
         }
 
         void SaveWordSelectionAsTemplate()
@@ -1605,8 +1946,9 @@ namespace ManzoumaWordHelper
             _snipListPanel.Controls.Clear();
             foreach (var s in _snippets)
             {
-                _snipListPanel.Controls.Add(MakeCardButton(s.code + " — " + s.title, s.text, () => InsertTextIntoWord(s.text + "\n")));
+                _snipListPanel.Controls.Add(MakeCardButton(s.code + " — " + s.title, s.text, () => InsertTextIntoWord(s.text + "\n"), _snipListPanel));
             }
+            SyncCardWidths(_snipListPanel);
         }
 
         void InsertQuickSnippetCode()
@@ -1720,21 +2062,28 @@ namespace ManzoumaWordHelper
             }
         }
 
-        Control MakeCardButton(string title, string body, Action onClick)
+        Control MakeCardButton(string title, string body, Action onClick, FlowLayoutPanel owner = null)
         {
+            int w = owner != null ? Math.Max(220, owner.ClientSize.Width - owner.Padding.Horizontal - 6) : 320;
             var btn = new Button
             {
-                Width = 310,
-                Height = 56,
+                Width = w,
+                Height = 62,
                 BackColor = Color.White,
                 ForeColor = Color.FromArgb(15, 23, 42),
                 FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.5f),
                 TextAlign = ContentAlignment.TopRight,
+                Padding = new Padding(8, 6, 8, 6),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 0, 5),
-                Text = title + "\n" + (body.Length > 70 ? body.Substring(0, 70) + "..." : body)
+                Margin = new Padding(0, 0, 0, 6),
+                UseVisualStyleBackColor = false,
+                Text = title + "\n" + (body.Length > 72 ? body.Substring(0, 72) + "..." : body)
             };
-            btn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            btn.FlatAppearance.BorderSize = 1;
+            btn.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240);
+            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(240, 253, 250);
+            btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(204, 251, 241);
             btn.Click += (s, e) => onClick();
             return btn;
         }
