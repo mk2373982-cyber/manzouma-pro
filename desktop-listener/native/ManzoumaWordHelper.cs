@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -278,9 +279,31 @@ namespace ManzoumaWordHelper
             FormClosing += OnFormClosing;
         }
 
+        static bool IsRunningAsAdministrator()
+        {
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                {
+                    if (identity == null) return false;
+                    var principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        string GetRuntimeDiagnosticsTag()
+        {
+            return "v" + BuildInfo.Version + " · " + (IsRunningAsAdministrator() ? "Admin" : "User");
+        }
+
         void InitializeUi()
         {
-            Text = "MedCore / Manzouma — المساعد الطبي الذكي";
+            Text = "MedCore / Manzouma — المساعد الطبي الذكي (" + GetRuntimeDiagnosticsTag() + ")";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = true;
             Font = new Font("Tahoma", 8.5f);
@@ -472,32 +495,21 @@ namespace ManzoumaWordHelper
 
         void OpenDocxInWordAsync()
         {
-            var sta = new Thread(() =>
+            // Run COM attachment on the UI STA thread so RCWs never disconnect when a worker thread exits.
+            try
             {
-                try
-                {
-                    OpenDocxInWord();
-                    BeginInvoke((Action)(() =>
-                    {
-                        StartFileWatcher();
-                        StartWordPollTimer();
-                        StartRecoveryBackupTimer();
-                        DockSideBySide();
-                        SetSyncUi(true, "متصل بـ Word ✓");
-                    }));
-                }
-                catch (Exception ex)
-                {
-                    BeginInvoke((Action)(() =>
-                    {
-                        SetSyncUi(false, "تعذر فتح Word");
-                        MessageBox.Show("تعذر فتح المستند في Microsoft Word:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }));
-                }
-            });
-            sta.SetApartmentState(ApartmentState.STA);
-            sta.IsBackground = true;
-            sta.Start();
+                OpenDocxInWord();
+                StartFileWatcher();
+                StartWordPollTimer();
+                StartRecoveryBackupTimer();
+                DockSideBySide();
+                SetSyncUi(true, "متصل بـ Word ✓ · " + GetRuntimeDiagnosticsTag());
+            }
+            catch (Exception ex)
+            {
+                SetSyncUi(false, "تعذر فتح Word");
+                MessageBox.Show("تعذر فتح المستند في Microsoft Word:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         static int CompareSemVer(string remoteVer, string localVer)
@@ -837,39 +849,148 @@ namespace ManzoumaWordHelper
             return false;
         }
 
+        bool EnsureWordAttached(out string attachError)
+        {
+            attachError = "";
+            bool appAlive = false;
+            if (_wordApp != null)
+            {
+                try
+                {
+                    string _ = Convert.ToString(_wordApp.Name);
+                    appAlive = !string.IsNullOrEmpty(_);
+                }
+                catch
+                {
+                    _wordApp = null;
+                    _wordDoc = null;
+                }
+            }
+
+            if (!appAlive)
+            {
+                try
+                {
+                    _wordApp = Marshal.GetActiveObject("Word.Application");
+                    appAlive = _wordApp != null;
+                }
+                catch (Exception ex)
+                {
+                    attachError = "تعذر إعادة الربط بـ Microsoft Word (قد يكون هناك اختلاف في صلاحيات التشغيل بين المساعد وWord): " + ex.Message;
+                    return false;
+                }
+            }
+
+            bool docAlive = false;
+            if (_wordDoc != null)
+            {
+                try
+                {
+                    string _ = Convert.ToString(_wordDoc.Name);
+                    docAlive = !string.IsNullOrEmpty(_);
+                }
+                catch
+                {
+                    _wordDoc = null;
+                }
+            }
+
+            if (!docAlive && _wordApp != null)
+            {
+                try
+                {
+                    foreach (dynamic d in _wordApp.Documents)
+                    {
+                        if (string.Equals((string)d.FullName, _docxPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _wordDoc = d;
+                            docAlive = true;
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                if (!docAlive)
+                {
+                    try
+                    {
+                        _wordDoc = _wordApp.ActiveDocument;
+                        docAlive = _wordDoc != null;
+                    }
+                    catch (Exception ex)
+                    {
+                        attachError = "لا يوجد مستند نشط في Microsoft Word حالياً: " + ex.Message;
+                        return false;
+                    }
+                }
+            }
+
+            if (!docAlive)
+            {
+                attachError = "لا يوجد مستند Word مفتوح حالياً لهذه الحالة.";
+                return false;
+            }
+            return true;
+        }
+
+        IntPtr FindWordMainWindow()
+        {
+            try
+            {
+                string docTitle = Path.GetFileNameWithoutExtension(_docxPath) ?? "";
+                foreach (var p in Process.GetProcessesByName("WINWORD"))
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero &&
+                        (string.IsNullOrEmpty(docTitle) || (p.MainWindowTitle ?? "").IndexOf(docTitle, StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        return p.MainWindowHandle;
+                    }
+                }
+                foreach (var p in Process.GetProcessesByName("WINWORD"))
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero) return p.MainWindowHandle;
+                }
+            }
+            catch { }
+            return IntPtr.Zero;
+        }
+
         void InsertTextIntoWord(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
-            if (_wordApp == null || _wordDoc == null)
+
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
             {
+                try { Clipboard.SetText(text); } catch { }
                 MessageBox.Show(
-                    "لا يوجد مستند Word نشط حالياً. يرجى الانتظار حتى يفتح المستند ثم المحاولة مجدداً.",
+                    "تعذّر الحقن المباشر في Word — تم نسخ النص للحافظة، اضغط Ctrl+V داخل المستند.\n\nالتفاصيل: " + attachError + "\n(" + GetRuntimeDiagnosticsTag() + ")",
                     "MedCore / Manzouma",
                     MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
+                    MessageBoxIcon.Warning
                 );
                 return;
             }
 
             string normalized = text.Replace("\r\n", "\r").Replace("\n", "\r");
             bool isArabic = ContainsArabicChars(text);
+            Exception firstComEx = null;
 
             try
             {
                 try { _wordApp.Activate(); } catch { }
                 try { _wordDoc.Activate(); } catch { }
 
+                IntPtr wordHwnd = FindWordMainWindow();
+                if (wordHwnd != IntPtr.Zero)
+                {
+                    try { Win32.SetForegroundWindow(wordHwnd); } catch { }
+                }
+
                 dynamic sel = _wordApp.Selection;
                 if (sel == null)
-                {
-                    MessageBox.Show(
-                        "تعذر العثور على موضع المؤشر داخل مستند Word. اضغط داخل متن التقرير أولاً ثم أعد المحاولة.",
-                        "MedCore / Manzouma",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning
-                    );
-                    return;
-                }
+                    throw new Exception("تعذر العثور على موضع المؤشر (Selection) داخل مستند Word.");
 
                 // If cursor is outside the main document body (e.g. header/footer), move focus to main story end
                 try
@@ -892,43 +1013,60 @@ namespace ManzoumaWordHelper
                 sel.TypeText(normalized);
                 return;
             }
-            catch
+            catch (Exception ex1)
             {
-                // Safe fallback: preserve user clipboard, paste into Word Selection, then restore clipboard
-                string prevClipboardText = null;
-                bool hadClipboardText = false;
-                try
+                firstComEx = ex1;
+            }
+
+            // Fallback 1: Clipboard + COM Selection.Paste() (preserving previous clipboard text)
+            string prevClipboardText = null;
+            bool hadClipboardText = false;
+            Exception secondComEx = null;
+            try
+            {
+                if (Clipboard.ContainsText())
                 {
-                    if (Clipboard.ContainsText())
-                    {
-                        prevClipboardText = Clipboard.GetText();
-                        hadClipboardText = true;
-                    }
-                    Clipboard.SetText(text);
-                    try { _wordApp.Activate(); } catch { }
-                    try { _wordDoc.Activate(); } catch { }
-                    _wordApp.Selection.Paste();
+                    prevClipboardText = Clipboard.GetText();
+                    hadClipboardText = true;
+                }
+                Clipboard.SetText(text);
+                try { _wordApp.Activate(); } catch { }
+                try { _wordDoc.Activate(); } catch { }
+                _wordApp.Selection.Paste();
+                if (hadClipboardText && prevClipboardText != null)
+                {
+                    try { Clipboard.SetText(prevClipboardText); } catch { }
+                }
+                return;
+            }
+            catch (Exception ex2)
+            {
+                secondComEx = ex2;
+            }
+
+            // Fallback 2: Focus Word window and paste via SendKeys("^v"), keeping text in clipboard if needed
+            try
+            {
+                Clipboard.SetText(text);
+                IntPtr wordHwnd = FindWordMainWindow();
+                if (wordHwnd != IntPtr.Zero)
+                {
+                    Win32.SetForegroundWindow(wordHwnd);
+                    Thread.Sleep(80);
+                    SendKeys.SendWait("^v");
                     return;
                 }
-                catch (Exception fallbackEx)
-                {
-                    MessageBox.Show(
-                        "تعذر إدراج النص داخل Word. تأكد من وضع المؤشر داخل متن التقرير وعدم فتح نافذة حوار داخل Word.\n" + fallbackEx.Message,
-                        "MedCore / Manzouma",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning
-                    );
-                }
-                finally
-                {
-                    try
-                    {
-                        if (hadClipboardText && prevClipboardText != null)
-                            Clipboard.SetText(prevClipboardText);
-                    }
-                    catch { }
-                }
             }
+            catch { }
+
+            string detail = (secondComEx != null ? secondComEx.Message : "") +
+                (firstComEx != null ? " | TypeText: " + firstComEx.Message : "");
+            MessageBox.Show(
+                "تعذّر الحقن المباشر في Word — تم نسخ النص، اضغط Ctrl+V داخل المستند.\n\nالسبب: " + detail + "\n(" + GetRuntimeDiagnosticsTag() + ")",
+                "MedCore / Manzouma",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
         }
 
         void InsertHtmlIntoWord(string rawHtml, string fallbackText)
