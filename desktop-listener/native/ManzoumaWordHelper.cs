@@ -31,6 +31,53 @@ namespace ManzoumaWordHelper
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    }
+
+    static class CrashLogger
+    {
+        static readonly object _logLock = new object();
+
+        public static void Log(string context, Exception ex, string rawDetails = null)
+        {
+            string entry = string.Format(
+                "[{0:O}] [v{1}] {2}: {3}\r\n",
+                DateTime.Now,
+                BuildInfo.Version,
+                context ?? "Unknown",
+                ex != null ? ex.ToString() : (rawDetails ?? "(no details)")
+            );
+            lock (_logLock)
+            {
+                try
+                {
+                    Directory.CreateDirectory(@"C:\Manzouma");
+                    File.AppendAllText(@"C:\Manzouma\helper-error.log", entry, Encoding.UTF8);
+                }
+                catch
+                {
+                    try
+                    {
+                        string fallbackDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "ManzoumaWordHelper",
+                            "logs"
+                        );
+                        Directory.CreateDirectory(fallbackDir);
+                        File.AppendAllText(Path.Combine(fallbackDir, "helper-error.log"), entry, Encoding.UTF8);
+                    }
+                    catch { }
+                }
+            }
+        }
     }
 
     [ComImport]
@@ -94,6 +141,20 @@ namespace ManzoumaWordHelper
             catch { }
 
             SetBrowserFeatureEmulation();
+
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (sender, e) =>
+            {
+                CrashLogger.Log("Application.ThreadException", e != null ? e.Exception : null);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+            {
+                CrashLogger.Log(
+                    "AppDomain.UnhandledException",
+                    e != null ? (e.ExceptionObject as Exception) : null,
+                    e != null ? Convert.ToString(e.ExceptionObject) : null
+                );
+            };
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -236,24 +297,34 @@ namespace ManzoumaWordHelper
         readonly CompanionForm _owner;
         public ScriptBridge(CompanionForm owner) { _owner = owner; }
 
-        public string GetInitialStateJson() { return _owner.BuildStateJson(); }
-        public void SyncReport(string status) { _owner.SyncReportFromButton(status, false); }
-        public void FinalizeReport() { _owner.FinalizeReport(); }
-        public void PrintFinalReport() { _owner.PrintFinalReport(); }
-        public void RunClinicalGuard() { _owner.RunClinicalGuard(); }
-        public void OpenPacs() { _owner.OpenPacsUrl(); }
-        public void RunSpecialtyAction() { _owner.RunSpecialtyInsertAction(); }
-        public void RefreshContext() { _owner.LoadContextAsync(); }
-        public void SetSignature(string sig) { _owner.SetSignatureText(sig); }
-        public void ToggleTopMost() { _owner.ToggleTopMostMode(); }
-        public void InsertTemplate(string scope, int index) { _owner.InsertTemplateByIndex(scope, index); }
-        public void SaveSelectionAsTemplate(string title, string scope) { _owner.SaveWordSelectionAsTemplate(title, scope); }
-        public void InsertSnippetByIndex(int index) { _owner.InsertSnippetByIndex(index); }
-        public void InsertQuickSnippetCode(string code) { _owner.InsertQuickSnippetCode(code); }
-        public void ExpandSnippetsInWord() { _owner.ExpandSnippetsInWord(); }
-        public void AddCustomSnippet(string code, string title, string text) { _owner.AddCustomSnippet(code, title, text); }
-        public void InsertPriorByIndex(int index) { _owner.InsertPriorByIndex(index); }
-        public void SavePatientNote(string body) { _owner.SavePatientRecordNote(body); }
+        void SafeCall(string name, Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { CrashLogger.Log("ScriptBridge." + name, ex); }
+        }
+
+        public string GetInitialStateJson()
+        {
+            try { return _owner.BuildStateJson(); }
+            catch (Exception ex) { CrashLogger.Log("ScriptBridge.GetInitialStateJson", ex); return "{}"; }
+        }
+        public void SyncReport(string status) { SafeCall("SyncReport", () => _owner.SyncReportFromButton(status, false)); }
+        public void FinalizeReport() { SafeCall("FinalizeReport", () => _owner.FinalizeReport()); }
+        public void PrintFinalReport() { SafeCall("PrintFinalReport", () => _owner.PrintFinalReport()); }
+        public void RunClinicalGuard() { SafeCall("RunClinicalGuard", () => _owner.RunClinicalGuard()); }
+        public void OpenPacs() { SafeCall("OpenPacs", () => _owner.OpenPacsUrl()); }
+        public void RunSpecialtyAction() { SafeCall("RunSpecialtyAction", () => _owner.RunSpecialtyInsertAction()); }
+        public void RefreshContext() { SafeCall("RefreshContext", () => _owner.LoadContextAsync()); }
+        public void SetSignature(string sig) { SafeCall("SetSignature", () => _owner.SetSignatureText(sig)); }
+        public void ToggleTopMost() { SafeCall("ToggleTopMost", () => _owner.ToggleTopMostMode()); }
+        public void InsertTemplate(string scope, int index) { SafeCall("InsertTemplate", () => _owner.InsertTemplateByIndex(scope, index)); }
+        public void SaveSelectionAsTemplate(string title, string scope) { SafeCall("SaveSelectionAsTemplate", () => _owner.SaveWordSelectionAsTemplate(title, scope)); }
+        public void InsertSnippetByIndex(int index) { SafeCall("InsertSnippetByIndex", () => _owner.InsertSnippetByIndex(index)); }
+        public void InsertQuickSnippetCode(string code) { SafeCall("InsertQuickSnippetCode", () => _owner.InsertQuickSnippetCode(code)); }
+        public void ExpandSnippetsInWord() { SafeCall("ExpandSnippetsInWord", () => _owner.ExpandSnippetsInWord()); }
+        public void AddCustomSnippet(string code, string title, string text) { SafeCall("AddCustomSnippet", () => _owner.AddCustomSnippet(code, title, text)); }
+        public void InsertPriorByIndex(int index) { SafeCall("InsertPriorByIndex", () => _owner.InsertPriorByIndex(index)); }
+        public void SavePatientNote(string body) { SafeCall("SavePatientNote", () => _owner.SavePatientRecordNote(body)); }
     }
 
     public class CompanionForm : Form
@@ -276,6 +347,8 @@ namespace ManzoumaWordHelper
         System.Windows.Forms.Timer _debounceTimer;
         System.Windows.Forms.Timer _wordPollTimer;
         System.Windows.Forms.Timer _recoveryTimer;
+        System.Windows.Forms.Timer _topMostTimer;
+        bool _wordEverConfirmedOpen = false;
         readonly object _syncLock = new object();
         string _lastSyncedHash = "";
         volatile bool _finalized = false;
@@ -364,28 +437,107 @@ namespace ManzoumaWordHelper
             Size = new Size(376, area.Height);
             MinimumSize = new Size(320, 500);
 
-            _web = new WebBrowser
+            try
             {
-                Dock = DockStyle.Fill,
-                AllowWebBrowserDrop = false,
-                IsWebBrowserContextMenuEnabled = false,
-                WebBrowserShortcutsEnabled = true,
-                ScriptErrorsSuppressed = true
-            };
-            _web.ObjectForScripting = new ScriptBridge(this);
-            _web.DocumentCompleted += (s, e) =>
-            {
-                _webReady = true;
-                PushStateToUi();
-            };
+                _web = new WebBrowser
+                {
+                    Dock = DockStyle.Fill,
+                    AllowWebBrowserDrop = false,
+                    IsWebBrowserContextMenuEnabled = false,
+                    WebBrowserShortcutsEnabled = true,
+                    ScriptErrorsSuppressed = true
+                };
+                _web.ObjectForScripting = new ScriptBridge(this);
+                _web.DocumentCompleted += (s, e) =>
+                {
+                    try
+                    {
+                        _webReady = true;
+                        PushStateToUi();
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLogger.Log("WebBrowser.DocumentCompleted", ex);
+                    }
+                };
 
-            Controls.Add(_web);
-            _web.DocumentText = BuildEmbeddedUiHtml();
+                Controls.Add(_web);
+                _web.DocumentText = BuildEmbeddedUiHtml();
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("InitializeUi.WebBrowser", ex);
+                Controls.Add(new Label
+                {
+                    Text = "تعذر تهيئة واجهة المتصفح المدمجة. راجع السجل C:\\Manzouma\\helper-error.log",
+                    Dock = DockStyle.Fill,
+                    ForeColor = Color.White,
+                    TextAlign = ContentAlignment.MiddleCenter
+                });
+            }
+        }
+
+        void ApplyTopMostWindowPos(bool enable)
+        {
+            try
+            {
+                if (_closing || !IsHandleCreated) return;
+                Win32.SetWindowPos(
+                    Handle,
+                    enable ? Win32.HWND_TOPMOST : Win32.HWND_NOTOPMOST,
+                    0, 0, 0, 0,
+                    Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE
+                );
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("ApplyTopMostWindowPos", ex);
+            }
+        }
+
+        void ScheduleTopMostReapply()
+        {
+            try
+            {
+                if (_topMostTimer != null)
+                {
+                    _topMostTimer.Stop();
+                    _topMostTimer.Dispose();
+                    _topMostTimer = null;
+                }
+                _topMostTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+                _topMostTimer.Tick += (s, e) =>
+                {
+                    try
+                    {
+                        if (_topMostTimer != null)
+                        {
+                            _topMostTimer.Stop();
+                            _topMostTimer.Dispose();
+                            _topMostTimer = null;
+                        }
+                        if (!_closing && TopMost)
+                        {
+                            ApplyTopMostWindowPos(true);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLogger.Log("ScheduleTopMostReapply.Tick", ex);
+                    }
+                };
+                _topMostTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("ScheduleTopMostReapply", ex);
+            }
         }
 
         public void ToggleTopMostMode()
         {
             TopMost = !TopMost;
+            ApplyTopMostWindowPos(TopMost);
             PushStateToUi();
         }
 
@@ -504,7 +656,10 @@ namespace ManzoumaWordHelper
             {
                 _web.Document.InvokeScript("renderApp", new object[] { BuildStateJson() });
             }
-            catch { }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("PushStateToUi.InvokeScript", ex);
+            }
         }
 
         void OnFormLoad(object sender, EventArgs e)
@@ -534,11 +689,11 @@ namespace ManzoumaWordHelper
                 }
                 catch (Exception ex)
                 {
+                    CrashLogger.Log("OnFormLoad.DownloadStudyDocx", ex);
                     BeginInvoke((Action)(() =>
                     {
                         SetSyncUi(false, "فشل التحميل");
                         MessageBox.Show("تعذر فتح التقرير:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        Close();
                     }));
                 }
             });
@@ -554,11 +709,14 @@ namespace ManzoumaWordHelper
                 StartWordPollTimer();
                 StartRecoveryBackupTimer();
                 DockSideBySide();
+                ScheduleTopMostReapply();
                 SetSyncUi(true, "متصل بـ Word ✓");
             }
             catch (Exception ex)
             {
+                CrashLogger.Log("OpenDocxInWordAsync", ex);
                 SetSyncUi(false, "تعذر فتح Word");
+                ScheduleTopMostReapply();
                 MessageBox.Show("تعذر فتح المستند في Microsoft Word:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -870,17 +1028,33 @@ namespace ManzoumaWordHelper
 
         void StartWordPollTimer()
         {
-            _wordPollTimer = new System.Windows.Forms.Timer { Interval = 900 };
+            _wordPollTimer = new System.Windows.Forms.Timer { Interval = 1500 };
             _wordPollTimer.Tick += (s, e) =>
             {
-                if (_closing) return;
-                bool stillOpen = IsSessionDocOpenInWord();
-                if (!stillOpen)
+                try
                 {
-                    _wordPollTimer.Stop();
-                    if (!_finalized)
-                        ThreadPool.QueueUserWorkItem(_ => UploadIfChanged("draft", false));
-                    Close();
+                    if (_closing) return;
+                    bool stillOpen = IsSessionDocOpenInWord();
+                    if (stillOpen)
+                    {
+                        _wordEverConfirmedOpen = true;
+                        return;
+                    }
+                    // Never auto-close the helper window (on unactivated Office 2010 COM may be restricted).
+                    // If the document was previously confirmed open and later closed by the user, just sync draft in background.
+                    if (_wordEverConfirmedOpen && !_finalized)
+                    {
+                        _wordEverConfirmedOpen = false;
+                        ThreadPool.QueueUserWorkItem(_ =>
+                        {
+                            try { UploadIfChanged("draft", false); }
+                            catch (Exception ex) { CrashLogger.Log("WordPollTimer.UploadDraft", ex); }
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    CrashLogger.Log("WordPollTimer.Tick", ex);
                 }
             };
             _wordPollTimer.Start();
@@ -943,86 +1117,102 @@ namespace ManzoumaWordHelper
         bool EnsureWordAttached(out string attachError)
         {
             attachError = "";
-            bool appAlive = false;
-            if (_wordApp != null)
+            try
             {
-                try
-                {
-                    string _ = Convert.ToString(_wordApp.Name);
-                    appAlive = !string.IsNullOrEmpty(_);
-                }
-                catch
-                {
-                    _wordApp = null;
-                    _wordDoc = null;
-                }
-            }
-
-            if (!appAlive)
-            {
-                try
-                {
-                    _wordApp = Marshal.GetActiveObject("Word.Application");
-                    appAlive = _wordApp != null;
-                }
-                catch (Exception ex)
-                {
-                    attachError = "تعذر إعادة الربط بـ Microsoft Word (قد يكون هناك اختلاف في صلاحيات التشغيل بين المساعد وWord): " + ex.Message;
-                    return false;
-                }
-            }
-
-            bool docAlive = false;
-            if (_wordDoc != null)
-            {
-                try
-                {
-                    string _ = Convert.ToString(_wordDoc.Name);
-                    docAlive = !string.IsNullOrEmpty(_);
-                }
-                catch
-                {
-                    _wordDoc = null;
-                }
-            }
-
-            if (!docAlive && _wordApp != null)
-            {
-                try
-                {
-                    foreach (dynamic d in _wordApp.Documents)
-                    {
-                        if (string.Equals((string)d.FullName, _docxPath, StringComparison.OrdinalIgnoreCase))
-                        {
-                            _wordDoc = d;
-                            docAlive = true;
-                            break;
-                        }
-                    }
-                }
-                catch { }
-
-                if (!docAlive)
+                bool appAlive = false;
+                if (_wordApp != null)
                 {
                     try
                     {
-                        _wordDoc = _wordApp.ActiveDocument;
-                        docAlive = _wordDoc != null;
+                        string _ = Convert.ToString(_wordApp.Name);
+                        appAlive = !string.IsNullOrEmpty(_);
                     }
                     catch (Exception ex)
                     {
-                        attachError = "لا يوجد مستند نشط في Microsoft Word حالياً: " + ex.Message;
+                        CrashLogger.Log("EnsureWordAttached.CheckApp", ex);
+                        _wordApp = null;
+                        _wordDoc = null;
+                    }
+                }
+
+                if (!appAlive)
+                {
+                    try
+                    {
+                        _wordApp = Marshal.GetActiveObject("Word.Application");
+                        appAlive = _wordApp != null;
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLogger.Log("EnsureWordAttached.GetActiveObject", ex);
+                        attachError = "تعذر إعادة الربط بـ Microsoft Word (قد يكون هناك اختلاف في صلاحيات التشغيل بين المساعد وWord): " + ex.Message;
                         return false;
                     }
                 }
-            }
 
-            if (!docAlive)
+                bool docAlive = false;
+                if (_wordDoc != null)
+                {
+                    try
+                    {
+                        string _ = Convert.ToString(_wordDoc.Name);
+                        docAlive = !string.IsNullOrEmpty(_);
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLogger.Log("EnsureWordAttached.CheckDoc", ex);
+                        _wordDoc = null;
+                    }
+                }
+
+                if (!docAlive && _wordApp != null)
+                {
+                    try
+                    {
+                        foreach (dynamic d in _wordApp.Documents)
+                        {
+                            if (string.Equals((string)d.FullName, _docxPath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _wordDoc = d;
+                                docAlive = true;
+                                break;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLogger.Log("EnsureWordAttached.EnumerateDocs", ex);
+                    }
+
+                    if (!docAlive)
+                    {
+                        try
+                        {
+                            _wordDoc = _wordApp.ActiveDocument;
+                            docAlive = _wordDoc != null;
+                        }
+                        catch (Exception ex)
+                        {
+                            CrashLogger.Log("EnsureWordAttached.ActiveDocument", ex);
+                            attachError = "لا يوجد مستند نشط في Microsoft Word حالياً: " + ex.Message;
+                            return false;
+                        }
+                    }
+                }
+
+                if (!docAlive)
+                {
+                    attachError = "لا يوجد مستند Word مفتوح حالياً لهذه الحالة.";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
             {
-                attachError = "لا يوجد مستند Word مفتوح حالياً لهذه الحالة.";
+                CrashLogger.Log("EnsureWordAttached.Unhandled", ex);
+                attachError = "تعذر الربط بـ Microsoft Word: " + ex.Message;
                 return false;
             }
-            return true;
         }
 
         IntPtr FindWordMainWindow()
@@ -1842,6 +2032,7 @@ namespace ManzoumaWordHelper
 
         void LogWarning(string context, Exception ex)
         {
+            CrashLogger.Log(context, ex);
             try
             {
                 string logsDir = Path.Combine(_appDataDir, "logs");
@@ -1927,6 +2118,7 @@ namespace ManzoumaWordHelper
             try { if (_debounceTimer != null) _debounceTimer.Stop(); } catch { }
             try { if (_wordPollTimer != null) _wordPollTimer.Stop(); } catch { }
             try { if (_recoveryTimer != null) _recoveryTimer.Stop(); } catch { }
+            try { if (_topMostTimer != null) _topMostTimer.Stop(); } catch { }
         }
 
         static string BuildEmbeddedUiHtml()

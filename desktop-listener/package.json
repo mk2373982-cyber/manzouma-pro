@@ -1,6 +1,6 @@
 {
   "name": "manzouma-desktop-listener",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "description": "Zero-Code Standalone Microsoft Word Helper (manzouma://) for Manzouma RIS & PACS",
   "main": "listener.js",
