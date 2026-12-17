@@ -435,6 +435,8 @@ namespace ManzoumaWordHelper
         {
             LoadSnippets();
             RenderSnippets();
+            // Load case context, templates, and specialty snippets immediately in parallel (non-blocking)
+            LoadContextAsync();
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -448,13 +450,8 @@ namespace ManzoumaWordHelper
                     BeginInvoke((Action)(() =>
                     {
                         CheckAndOfferRecoveryBackup();
-                        OpenDocxInWord();
-                        StartFileWatcher();
-                        StartWordPollTimer();
-                        StartRecoveryBackupTimer();
-                        DockSideBySide();
-                        LoadContextAsync();
-                        SetSyncUi(true, "متصل بـ Word ✓");
+                        SetSyncUi(true, "جاري الاتصال بـ Word...");
+                        OpenDocxInWordAsync();
                     }));
                 }
                 catch (Exception ex)
@@ -467,6 +464,36 @@ namespace ManzoumaWordHelper
                     }));
                 }
             });
+        }
+
+        void OpenDocxInWordAsync()
+        {
+            var sta = new Thread(() =>
+            {
+                try
+                {
+                    OpenDocxInWord();
+                    BeginInvoke((Action)(() =>
+                    {
+                        StartFileWatcher();
+                        StartWordPollTimer();
+                        StartRecoveryBackupTimer();
+                        DockSideBySide();
+                        SetSyncUi(true, "متصل بـ Word ✓");
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        SetSyncUi(false, "تعذر فتح Word");
+                        MessageBox.Show("تعذر فتح المستند في Microsoft Word:\n" + ex.Message, "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }));
+                }
+            });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.IsBackground = true;
+            sta.Start();
         }
 
         byte[] DownloadStudyDocx()
@@ -500,6 +527,7 @@ namespace ManzoumaWordHelper
             if (wordType == null)
                 throw new Exception("برنامج Microsoft Word غير مثبت على هذا الجهاز.");
 
+            // Always reuse an already-running Word instance first to avoid slow cold launches
             try
             {
                 _wordApp = Marshal.GetActiveObject("Word.Application");
@@ -510,7 +538,22 @@ namespace ManzoumaWordHelper
             }
 
             _wordApp.Visible = true;
-            _wordDoc = _wordApp.Documents.Open(_docxPath);
+            dynamic existingDoc = null;
+            try
+            {
+                foreach (dynamic d in _wordApp.Documents)
+                {
+                    if (string.Equals((string)d.FullName, _docxPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existingDoc = d;
+                        break;
+                    }
+                }
+            }
+            catch { }
+
+            _wordDoc = existingDoc ?? _wordApp.Documents.Open(_docxPath);
+            try { _wordApp.Activate(); } catch { }
             try { _wordDoc.Activate(); } catch { }
             AttachWordBeforePrintHook();
         }
@@ -661,12 +704,108 @@ namespace ManzoumaWordHelper
             return ((string)_wordApp.Selection.Text ?? "").Replace('\r', '\n').Trim();
         }
 
+        static bool ContainsArabicChars(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            foreach (char ch in value)
+            {
+                if (ch >= '\u0600' && ch <= '\u06FF') return true;
+            }
+            return false;
+        }
+
         void InsertTextIntoWord(string text)
         {
-            if (_wordApp == null || _wordDoc == null) return;
-            _wordDoc.Activate();
-            string normalized = (text ?? "").Replace("\r\n", "\r").Replace("\n", "\r");
-            _wordApp.Selection.TypeText(normalized);
+            if (string.IsNullOrEmpty(text)) return;
+            if (_wordApp == null || _wordDoc == null)
+            {
+                MessageBox.Show(
+                    "لا يوجد مستند Word نشط حالياً. يرجى الانتظار حتى يفتح المستند ثم المحاولة مجدداً.",
+                    "MedCore / Manzouma",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information
+                );
+                return;
+            }
+
+            string normalized = text.Replace("\r\n", "\r").Replace("\n", "\r");
+            bool isArabic = ContainsArabicChars(text);
+
+            try
+            {
+                try { _wordApp.Activate(); } catch { }
+                try { _wordDoc.Activate(); } catch { }
+
+                dynamic sel = _wordApp.Selection;
+                if (sel == null)
+                {
+                    MessageBox.Show(
+                        "تعذر العثور على موضع المؤشر داخل مستند Word. اضغط داخل متن التقرير أولاً ثم أعد المحاولة.",
+                        "MedCore / Manzouma",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                    return;
+                }
+
+                // If cursor is outside the main document body (e.g. header/footer), move focus to main story end
+                try
+                {
+                    int storyType = Convert.ToInt32(sel.StoryType);
+                    if (storyType != 1) // 1 = wdMainTextStory
+                    {
+                        try { _wordDoc.ActiveWindow.View.SeekView = 0; } catch { } // 0 = wdSeekMainDocument
+                        dynamic bodyEnd = _wordDoc.Content;
+                        bodyEnd.Collapse(0); // 0 = wdCollapseEnd
+                        bodyEnd.Select();
+                        sel = _wordApp.Selection;
+                    }
+                }
+                catch { }
+
+                // Set explicit ReadingOrder (1 = wdReadingOrderLtr for English, 0 = wdReadingOrderRtl for Arabic)
+                try { sel.ParagraphFormat.ReadingOrder = isArabic ? 0 : 1; } catch { }
+
+                sel.TypeText(normalized);
+                return;
+            }
+            catch
+            {
+                // Safe fallback: preserve user clipboard, paste into Word Selection, then restore clipboard
+                string prevClipboardText = null;
+                bool hadClipboardText = false;
+                try
+                {
+                    if (Clipboard.ContainsText())
+                    {
+                        prevClipboardText = Clipboard.GetText();
+                        hadClipboardText = true;
+                    }
+                    Clipboard.SetText(text);
+                    try { _wordApp.Activate(); } catch { }
+                    try { _wordDoc.Activate(); } catch { }
+                    _wordApp.Selection.Paste();
+                    return;
+                }
+                catch (Exception fallbackEx)
+                {
+                    MessageBox.Show(
+                        "تعذر إدراج النص داخل Word. تأكد من وضع المؤشر داخل متن التقرير وعدم فتح نافذة حوار داخل Word.\n" + fallbackEx.Message,
+                        "MedCore / Manzouma",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                }
+                finally
+                {
+                    try
+                    {
+                        if (hadClipboardText && prevClipboardText != null)
+                            Clipboard.SetText(prevClipboardText);
+                    }
+                    catch { }
+                }
+            }
         }
 
         void InsertHtmlIntoWord(string rawHtml, string fallbackText)
