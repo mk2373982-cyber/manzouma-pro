@@ -63,6 +63,7 @@ namespace ManzoumaWordHelper
 
     public class LaunchConfig
     {
+        public string RawLaunchUrl;
         public string CaseId { get; set; }
         public string ServerOrigin { get; set; }
         public string Token { get; set; }
@@ -174,6 +175,7 @@ namespace ManzoumaWordHelper
 
             return new LaunchConfig
             {
+                RawLaunchUrl = rawUrl.Trim(),
                 CaseId = parsedId.ToString(),
                 ServerOrigin = srvUri.GetLeftPart(UriPartial.Authority).TrimEnd('/'),
                 Token = token.Trim(),
@@ -435,6 +437,8 @@ namespace ManzoumaWordHelper
         {
             LoadSnippets();
             RenderSnippets();
+            // Non-blocking background check for newer helper binary on the local server (3s timeout)
+            CheckForSelfUpdateAsync();
             // Load case context, templates, and specialty snippets immediately in parallel (non-blocking)
             LoadContextAsync();
 
@@ -494,6 +498,125 @@ namespace ManzoumaWordHelper
             sta.SetApartmentState(ApartmentState.STA);
             sta.IsBackground = true;
             sta.Start();
+        }
+
+        static int CompareSemVer(string remoteVer, string localVer)
+        {
+            string[] r = (remoteVer ?? "0.0.0").Split('.');
+            string[] l = (localVer ?? "0.0.0").Split('.');
+            int len = Math.Max(r.Length, l.Length);
+            for (int i = 0; i < len; i++)
+            {
+                int rv = 0, lv = 0;
+                if (i < r.Length) int.TryParse(r[i], out rv);
+                if (i < l.Length) int.TryParse(l[i], out lv);
+                if (rv != lv) return rv.CompareTo(lv);
+            }
+            return 0;
+        }
+
+        void CheckForSelfUpdateAsync()
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    if (_cfg == null || string.IsNullOrEmpty(_cfg.ServerOrigin)) return;
+                    string verUrl = _cfg.ServerOrigin + "/api/word-helper/version";
+                    var req = (HttpWebRequest)WebRequest.Create(verUrl);
+                    req.Method = "GET";
+                    req.Timeout = 3000;
+                    req.ReadWriteTimeout = 3000;
+                    string jsonText;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        jsonText = sr.ReadToEnd();
+                    }
+                    var info = _json.Deserialize<Dictionary<string, object>>(jsonText);
+                    if (info == null || !info.ContainsKey("version") || !info.ContainsKey("sha256")) return;
+
+                    string remoteVersion = Convert.ToString(info["version"]).Trim();
+                    string expectedSha = Convert.ToString(info["sha256"]).Trim().ToLowerInvariant();
+                    string dlRel = info.ContainsKey("download_url") ? Convert.ToString(info["download_url"]).Trim() : "/api/word-helper/download";
+
+                    if (CompareSemVer(remoteVersion, BuildInfo.Version) <= 0) return;
+
+                    string currentExe = Application.ExecutablePath;
+                    string exeDir = Path.GetDirectoryName(currentExe);
+                    if (string.IsNullOrEmpty(exeDir)) return;
+                    string newExePath = Path.Combine(exeDir, "Manzouma-Word-Helper.new.exe");
+
+                    // Download new executable
+                    string dlUrl = dlRel.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                        ? dlRel
+                        : _cfg.ServerOrigin + (dlRel.StartsWith("/") ? dlRel : "/" + dlRel);
+                    var dlReq = (HttpWebRequest)WebRequest.Create(dlUrl);
+                    dlReq.Method = "GET";
+                    dlReq.Timeout = 15000;
+                    byte[] newBytes;
+                    using (var dlResp = (HttpWebResponse)dlReq.GetResponse())
+                    using (var dlStream = dlResp.GetResponseStream())
+                    using (var ms = new MemoryStream())
+                    {
+                        if (dlStream == null) return;
+                        dlStream.CopyTo(ms);
+                        newBytes = ms.ToArray();
+                    }
+                    if (newBytes.Length < 4096) return;
+
+                    // Verify SHA-256 integrity strictly before replacing
+                    string actualSha = Sha256Hex(newBytes).ToLowerInvariant();
+                    if (!string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase)) return;
+
+                    File.WriteAllBytes(newExePath, newBytes);
+
+                    BeginInvoke((Action)(() =>
+                    {
+                        SetSyncUi(true, "يتوفر تحديث جديد، جارٍ التحديث وإعادة التشغيل...");
+                    }));
+
+                    int pid = Process.GetCurrentProcess().Id;
+                    string batPath = Path.Combine(Path.GetTempPath(), "manzouma_update_" + pid + ".bat");
+                    string argEscaped = (_cfg.RawLaunchUrl ?? "").Replace("\"", "");
+                    string batContent =
+                        "@echo off\r\n" +
+                        "setlocal\r\n" +
+                        "set PID=" + pid + "\r\n" +
+                        "set COUNT=0\r\n" +
+                        ":WAITLOOP\r\n" +
+                        "tasklist /FI \"PID eq %PID%\" 2>NUL | find /I \"%PID%\" >NUL\r\n" +
+                        "if errorlevel 1 goto DOUPDATE\r\n" +
+                        "set /a COUNT+=1\r\n" +
+                        "if %COUNT% GEQ 20 goto DOUPDATE\r\n" +
+                        "ping 127.0.0.1 -n 2 >NUL\r\n" +
+                        "goto WAITLOOP\r\n" +
+                        ":DOUPDATE\r\n" +
+                        "move /Y \"" + newExePath + "\" \"" + currentExe + "\" >NUL 2>&1\r\n" +
+                        "start \"\" \"" + currentExe + "\" \"" + argEscaped + "\"\r\n" +
+                        "del \"%~f0\" >NUL 2>&1\r\n";
+
+                    File.WriteAllText(batPath, batContent, Encoding.Default);
+
+                    var psi = new ProcessStartInfo("cmd.exe", "/c \"" + batPath + "\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    Process.Start(psi);
+
+                    BeginInvoke((Action)(() =>
+                    {
+                        Close();
+                        Application.Exit();
+                    }));
+                }
+                catch
+                {
+                    // Silent non-blocking failure: never slow down or interrupt the doctor if server is unreachable
+                }
+            });
         }
 
         byte[] DownloadStudyDocx()

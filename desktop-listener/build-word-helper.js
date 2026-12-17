@@ -62,6 +62,7 @@ async function main() {
 
   if (process.platform === 'win32' && !process.env.MANZOUMA_PKG_TARGET) {
     const { execFileSync } = require('child_process');
+    const crypto = require('crypto');
     const cscCandidates = [
       path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
       path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
@@ -70,16 +71,49 @@ async function main() {
     if (!cscExe) {
       throw new Error('Could not find .NET Framework v4.0 csc.exe to build native Win7+ Word Helper.');
     }
-    console.log(`[Build] Compiling native Win7+ Manzouma-Word-Helper.exe via ${cscExe}...`);
-    execFileSync(cscExe, [
-      '/nologo',
-      '/optimize+',
-      '/target:winexe',
-      '/platform:anycpu',
-      `/out:${OUTPUT_EXE}`,
-      '/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,Microsoft.CSharp.dll',
-      NATIVE_CS_SRC
-    ], { stdio: 'inherit' });
+    const verStr = String(meta.version || '1.0.0').replace(/[^0-9.]/g, '') || '1.0.0';
+    const verParts = verStr.split('.').map((n) => parseInt(n, 10) || 0);
+    while (verParts.length < 4) verParts.push(0);
+    const asmVer = verParts.slice(0, 4).join('.');
+    const buildInfoCs = path.join(DIST_DIR, '.BuildInfo.generated.cs');
+    fs.writeFileSync(
+      buildInfoCs,
+      `using System.Reflection;\n` +
+      `[assembly: AssemblyVersion("${asmVer}")]\n` +
+      `[assembly: AssemblyFileVersion("${asmVer}")]\n` +
+      `namespace ManzoumaWordHelper { public static class BuildInfo { public const string Version = "${verStr}"; } }\n`,
+      'utf8'
+    );
+    console.log(`[Build] Compiling native Win7+ Manzouma-Word-Helper.exe v${verStr} via ${cscExe}...`);
+    try {
+      execFileSync(cscExe, [
+        '/nologo',
+        '/optimize+',
+        '/target:winexe',
+        '/platform:anycpu',
+        `/out:${OUTPUT_EXE}`,
+        '/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,Microsoft.CSharp.dll',
+        NATIVE_CS_SRC,
+        buildInfoCs
+      ], { stdio: 'inherit' });
+    } finally {
+      try { fs.unlinkSync(buildInfoCs); } catch (_) { /* ignore */ }
+    }
+    if (fs.existsSync(OUTPUT_EXE)) {
+      const exeBuf = fs.readFileSync(OUTPUT_EXE);
+      const sha256 = crypto.createHash('sha256').update(exeBuf).digest('hex');
+      fs.writeFileSync(
+        path.join(DIST_DIR, 'version.json'),
+        JSON.stringify({
+          version: verStr,
+          sha256,
+          size: exeBuf.length,
+          filename: 'Manzouma-Word-Helper.exe',
+          built_at: new Date().toISOString()
+        }, null, 2),
+        'utf8'
+      );
+    }
   } else {
     let pkgExec = null;
     try {
