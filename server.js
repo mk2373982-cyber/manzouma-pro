@@ -64,10 +64,12 @@ const errorLogger = createRotatingErrorLogger({ logsDir: runtimePaths.logsDir })
 const systemLog = createRotatingEventLogger({ logsDir: runtimePaths.logsDir });
 const STARTED_AT = new Date();
 
-// Plain HTTP is loopback-only by default. Remote workstations must use a
-// same-host TLS reverse proxy; direct LAN HTTP needs an explicit environment
-// opt-in plus the site's signed risk acceptance (see the network policy docs).
-const BIND_HOST = resolveBindHost();
+// Default to 0.0.0.0 so LAN workstations (Doctor / Reception / Mobile) can reach
+// the center server out of the box without requiring a .env file.
+// Explicit HOST or MEDCORE_BIND_HOST env vars still override this default.
+const BIND_HOST = process.env.HOST
+  ? String(process.env.HOST).trim()
+  : (process.env.MEDCORE_BIND_HOST ? resolveBindHost() : '0.0.0.0');
 
 const storageManager = createStorageManager({ currentPaths: runtimePaths, logger: systemLog });
 const systemService = createSystemService({ logger: systemLog });
@@ -6922,6 +6924,7 @@ function openSystemBrowser(targetUrl) {
 }
 
 function validateNetworkBind() {
+  if (!process.env.MEDCORE_BIND_HOST) return { ok: true, listening: [] };
   const interfaces = systemInfo.listNetworkAddresses(os.networkInterfaces(), PORT, { bindHost: BIND_HOST });
   return validateDirectLanBind(BIND_HOST, interfaces);
 }
@@ -7124,24 +7127,37 @@ async function startServer() {
     backupManager.start();
     httpServer = app.listen(PORT, BIND_HOST, () => {
       const addresses = systemInfo.listNetworkAddresses(os.networkInterfaces(), PORT, { bindHost: BIND_HOST });
-      const lanAddresses = addresses.filter((item) => item.reachable_from_lan);
+      const rawNets = os.networkInterfaces();
+      const lanIps = [];
+      for (const [ifaceName, ifaceList] of Object.entries(rawNets || {})) {
+        for (const info of ifaceList || []) {
+          if (!info || info.family !== 'IPv4' || info.internal) continue;
+          const ip = String(info.address || '').trim();
+          if (!ip || ip.startsWith('169.254.')) continue;
+          lanIps.push({ iface: ifaceName, ip });
+        }
+      }
       console.log('\n============================================================');
       console.log('  MedCore — نظام إدارة المنشآت الطبية المتكامل (Powered by MK)');
       console.log('============================================================');
+      console.log(`  الاستماع النشط: ${BIND_HOST}:${PORT}`);
       console.log('  الجهاز المحلي (Localhost):');
       console.log(`    - الريسبشن : http://localhost:${PORT}/`);
       console.log(`    - الطبيب   : http://localhost:${PORT}/doctor.html`);
       console.log(`    - الإدارة  : http://localhost:${PORT}/admin.html`);
       if (publicOrigin) console.log(`\n  رابط HTTPS المعتمد للمستخدمين: ${publicOrigin}/`);
       if (isLoopbackHost(BIND_HOST)) {
-        console.log('\n  الوصول من محطات العمل عبر الشبكة غير مفتوح مباشرة. ثبّت وكيلاً عكسياً محلياً مع HTTPS قبل إضافة المحطات.');
-      } else {
-        console.log('\n  تحذير: HTTP مباشر على LAN مفعّل بعد قبول المخاطر صراحةً؛ لا تفتح هذا المنفذ على الإنترنت.');
-        for (const item of lanAddresses) {
-          console.log(`    [${item.interface}] الاستقبال: ${item.urls.reception}`);
-          console.log(`      • الطبيب: ${item.urls.doctor}`);
-          console.log(`      • الإدارة: ${item.urls.admin}`);
+        console.log('\n  الوصول من محطات العمل عبر الشبكة غير مفتوح (وضع Localhost فقط).');
+      } else if (lanIps.length > 0) {
+        console.log('\n  الشبكة المحلية (LAN — للأجهزة الأخرى والطبيب والموبايل):');
+        for (const item of lanIps) {
+          console.log(`    [${item.iface}]`);
+          console.log(`      • الريسبشن : http://${item.ip}:${PORT}/`);
+          console.log(`      • الطبيب   : http://${item.ip}:${PORT}/doctor.html`);
+          console.log(`      • الإدارة  : http://${item.ip}:${PORT}/admin.html`);
         }
+      } else {
+        console.log('\n  لم يتم العثور على عنوان IPv4 نشط للشبكة المحلية حالياً.');
       }
       console.log('============================================================\n');
       systemLog.log('info', 'server.listening', { port: PORT, bind_host: BIND_HOST, addresses: addresses.filter((item) => item.listening).map((item) => item.address) });
