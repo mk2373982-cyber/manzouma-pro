@@ -996,6 +996,16 @@
 
     if (action === 'folder') {
       openStudyFolderModal(study);
+    } else if (action === 'dicom-viewer') {
+      void RIS.openDicomStudiesModal(study, { onLinked: () => loadStudies(true) });
+    } else if (action === 'worklist-push') {
+      try {
+        const res = await RIS.apiFetch(`/api/studies/${study.id}/worklist-push`, { method: 'POST', body: {} });
+        RIS.showToast((res && res.message) || 'تم إرسال الحالة إلى Worklist بنجاح ✓', 'success');
+        await loadStudies(true);
+      } catch (err) {
+        RIS.showToast((err && err.message) || 'تعذر إرسال الحالة إلى Worklist.', 'warning');
+      }
     } else if (action === 'request-change' || action === 'request-edit') {
       openRequestChangeModal(study, 'edit');
     } else if (action === 'request-reschedule') {

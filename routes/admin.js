@@ -341,13 +341,23 @@ module.exports = function registerAdminRoutes(app, {
       const currentSettings = await db.getCenterSettings();
       const prev = parseJsonSafe(currentSettings.pacs_config_json, {});
       const next = {
-        orthanc_url: normalizeOptionalHttpUrl(body.orthanc_url ?? prev.orthanc_url, 'ORTHANC_URL'),
+        orthanc_enabled: body.orthanc_enabled !== undefined ? Boolean(body.orthanc_enabled) : Boolean(prev.orthanc_enabled),
+        orthanc_base_url: normalizeOptionalHttpUrl(body.orthanc_base_url ?? body.orthanc_url ?? prev.orthanc_base_url ?? prev.orthanc_url, 'ORTHANC_BASE_URL'),
+        orthanc_url: normalizeOptionalHttpUrl(body.orthanc_url ?? body.orthanc_base_url ?? prev.orthanc_url ?? prev.orthanc_base_url, 'ORTHANC_URL'),
         orthanc_public_url: normalizeOptionalHttpUrl(body.orthanc_public_url ?? prev.orthanc_public_url, 'ORTHANC_PUBLIC_URL'),
-        orthanc_user: String(body.orthanc_user ?? prev.orthanc_user ?? '').trim().slice(0, 120),
-        orthanc_pass: body.orthanc_pass !== undefined && String(body.orthanc_pass) !== ''
-          ? String(body.orthanc_pass).slice(0, 200)
-          : String(prev.orthanc_pass || ''),
-        orthanc_mwl_dir: normalizeOptionalLocalDir(body.orthanc_mwl_dir ?? prev.orthanc_mwl_dir, 'ORTHANC_MWL_DIR'),
+        orthanc_username: String(body.orthanc_username ?? body.orthanc_user ?? prev.orthanc_username ?? prev.orthanc_user ?? '').trim().slice(0, 120),
+        orthanc_user: String(body.orthanc_user ?? body.orthanc_username ?? prev.orthanc_user ?? prev.orthanc_username ?? '').trim().slice(0, 120),
+        orthanc_password: (body.orthanc_password ?? body.orthanc_pass) !== undefined && String(body.orthanc_password ?? body.orthanc_pass) !== ''
+          ? String(body.orthanc_password ?? body.orthanc_pass).slice(0, 200)
+          : String(prev.orthanc_password ?? prev.orthanc_pass ?? ''),
+        orthanc_pass: (body.orthanc_pass ?? body.orthanc_password) !== undefined && String(body.orthanc_pass ?? body.orthanc_password) !== ''
+          ? String(body.orthanc_pass ?? body.orthanc_password).slice(0, 200)
+          : String(prev.orthanc_pass ?? prev.orthanc_password ?? ''),
+        orthanc_viewer_url_template: String(body.orthanc_viewer_url_template ?? prev.orthanc_viewer_url_template ?? '/stone-webviewer/index.html?study={studyUid}').trim().slice(0, 300),
+        mwl_enabled: body.mwl_enabled !== undefined ? Boolean(body.mwl_enabled) : Boolean(prev.mwl_enabled),
+        mwl_worklist_dir: normalizeOptionalLocalDir(body.mwl_worklist_dir ?? body.orthanc_mwl_dir ?? prev.mwl_worklist_dir ?? prev.orthanc_mwl_dir, 'MWL_WORKLIST_DIR'),
+        orthanc_mwl_dir: normalizeOptionalLocalDir(body.orthanc_mwl_dir ?? body.mwl_worklist_dir ?? prev.orthanc_mwl_dir ?? prev.mwl_worklist_dir, 'ORTHANC_MWL_DIR'),
+        dicom_default_aet: String(body.dicom_default_aet ?? prev.dicom_default_aet ?? 'ORTHANC').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16) || 'ORTHANC',
         pacs_viewer_type: String(body.pacs_viewer_type ?? prev.pacs_viewer_type ?? 'ohif').trim().toLowerCase() === 'stone' ? 'stone' : 'ohif',
         ohif_viewer_url: normalizeOptionalHttpUrl(body.ohif_viewer_url ?? prev.ohif_viewer_url, 'OHIF_VIEWER_URL'),
         orthanc_stone_url: normalizeOptionalHttpUrl(body.orthanc_stone_url ?? prev.orthanc_stone_url, 'ORTHANC_STONE_URL'),

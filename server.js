@@ -37,6 +37,7 @@ const registerStudyRoutes = require('./routes/studies');
 const registerReportRoutes = require('./routes/reports');
 const { registerFinanceRoutes, registerBillingEventListeners } = require('./modules/billing');
 const { createMobileUploadService, registerMobileUploadRoutes } = require('./modules/mobile-upload');
+const { initOrthancPacsModule } = require('./modules/orthanc-pacs');
 const { createRotatingErrorLogger, createRotatingEventLogger, readLogTail } = require('./lib/error-logger');
 const { spawn: spawnChildProcess } = require('child_process');
 const recordPermissions = require('./lib/patient-record-permissions');
@@ -5233,6 +5234,15 @@ registerMobileUploadRoutes(app, {
   ensureStudyFolder: ensureStudyUploadDir,
   listStudyImages,
   listStudyDocuments,
+  broadcastEvent
+});
+
+initOrthancPacsModule(app, {
+  db,
+  eventBus: domainEventBus,
+  requireAuth,
+  requireRoles,
+  resolveStudyMiddleware,
   broadcastEvent
 });
 

@@ -701,6 +701,9 @@ async function createExtensionTablesIfNeeded() {
   if (!studyCols.has('orthanc_study_id')) {
     await run('ALTER TABLE studies ADD COLUMN orthanc_study_id TEXT DEFAULT NULL');
   }
+  if (!studyCols.has('dicom_study_instance_uid')) {
+    await run('ALTER TABLE studies ADD COLUMN dicom_study_instance_uid TEXT DEFAULT NULL');
+  }
   if (!studyCols.has('pacs_status')) {
     await run("ALTER TABLE studies ADD COLUMN pacs_status TEXT NOT NULL DEFAULT 'none'");
   }

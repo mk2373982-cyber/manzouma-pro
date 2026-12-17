@@ -1278,8 +1278,18 @@
           </div>
           <span id="pacsConfigStatusBadge" class="px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">غير مفحوص</span>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+            <input type="checkbox" id="pacsOrthancEnabled" class="mt-0.5 w-4 h-4 accent-teal-700 rounded">
+            <span class="text-xs font-bold text-slate-800 leading-relaxed">تفعيل ربط Orthanc PACS (وضع الأشعة فقط)</span>
+          </label>
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+            <input type="checkbox" id="pacsMwlEnabled" class="mt-0.5 w-4 h-4 accent-teal-700 rounded">
+            <span class="text-xs font-bold text-slate-800 leading-relaxed">تفعيل إرسال DICOM Worklist (.wl) تلقائياً لأجهزة الأشعة</span>
+          </label>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <label class="block text-xs font-bold text-slate-700">رابط خادم Orthanc الداخلي (ORTHANC_URL)
+          <label class="block text-xs font-bold text-slate-700">رابط خادم Orthanc الداخلي (ORTHANC_BASE_URL)
             <input id="pacsOrthancUrl" type="text" dir="ltr" placeholder="http://127.0.0.1:8042" class="mt-1 w-full atelier-input font-mono text-xs text-left bg-white">
           </label>
           <label class="block text-xs font-bold text-slate-700">رابط Orthanc للشبكة (ORTHANC_PUBLIC_URL)
@@ -1291,8 +1301,14 @@
           <label class="block text-xs font-bold text-slate-700">كلمة مرور Orthanc
             <input id="pacsOrthancPass" type="password" dir="ltr" placeholder="••••••••" class="mt-1 w-full atelier-input font-mono text-xs text-left bg-white">
           </label>
-          <label class="block text-xs font-bold text-slate-700">مجلد Worklist المشترك (ORTHANC_MWL_DIR)
+          <label class="block text-xs font-bold text-slate-700">مجلد Worklist المشترك (MWL_WORKLIST_DIR)
             <input id="pacsMwlDir" type="text" dir="ltr" placeholder="C:\Orthanc\Worklists" class="mt-1 w-full atelier-input font-mono text-xs text-left bg-white">
+          </label>
+          <label class="block text-xs font-bold text-slate-700">اسم AE Title الافتراضي (DICOM_DEFAULT_AET)
+            <input id="pacsDefaultAet" type="text" dir="ltr" placeholder="ORTHANC" class="mt-1 w-full atelier-input font-mono text-xs text-left bg-white">
+          </label>
+          <label class="block text-xs font-bold text-slate-700">قالب رابط عارض الصور (Viewer URL Template)
+            <input id="pacsViewerTemplate" type="text" dir="ltr" placeholder="/stone-webviewer/index.html?study={studyUid}" class="mt-1 w-full atelier-input font-mono text-xs text-left bg-white">
           </label>
           <label class="block text-xs font-bold text-slate-700">نوع العارض المفضل (PACS Viewer)
             <select id="pacsViewerType" class="mt-1 w-full atelier-input text-xs bg-white">

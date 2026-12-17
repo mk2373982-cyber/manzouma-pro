@@ -2821,6 +2821,18 @@
       }
     });
   });
+  document.getElementById('docOpenDicomBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const studyId = state.selectedStudyId;
+    if (!studyId) return;
+    const study = state.studiesMap.get(String(studyId));
+    if (!study) return;
+    void RIS.openDicomStudiesModal(study, {
+      onLinked: () => {
+        void loadStudies(true);
+      }
+    });
+  });
   const docCameraInput = document.getElementById('docCameraInput');
   document.getElementById('docCameraBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();

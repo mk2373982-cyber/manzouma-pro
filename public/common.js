@@ -2226,6 +2226,88 @@
     a.remove();
   }
 
+  async function openDicomStudiesModal(study, { onLinked = null } = {}) {
+    if (!study || !study.id || typeof document === 'undefined') return;
+    try {
+      const data = await apiFetch(`/api/studies/${encodeURIComponent(study.id)}/dicom-studies`);
+      if (data.offline && !data.viewer_url) {
+        showToast(data.error || 'خادم Orthanc غير متصل حالياً.', 'warning');
+        return;
+      }
+      if (data.linked && data.viewer_url && (!data.studies || data.studies.length <= 1)) {
+        window.open(data.viewer_url, '_blank', 'noopener');
+        return;
+      }
+
+      const existing = document.getElementById('risDicomModal');
+      if (existing) existing.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'risDicomModal';
+      overlay.className = 'fixed inset-0 z-[70] bg-[#040912]/75 backdrop-blur-sm flex items-center justify-center p-4';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+
+      const listHtml = (data.studies || []).length
+        ? data.studies.map((st, idx) => `
+            <div class="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-between gap-2">
+              <div class="min-w-0 text-right">
+                <div class="text-xs font-bold text-[#0B1F3A] truncate">${escapeHtml(st.study_description || st.modalities || 'DICOM Study')}</div>
+                <div class="text-[11px] font-mono text-slate-500 truncate" dir="ltr">${escapeHtml(st.patient_name || '')} · ${escapeHtml(st.accession_number || st.patient_id || '')}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${st.viewer_url ? `<a href="${escapeHtml(st.viewer_url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold">عرض</a>` : ''}
+                <button type="button" data-dicom-link="${idx}" class="px-2.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold">ربط وفتح</button>
+              </div>
+            </div>
+          `).join('')
+        : '<div class="text-xs text-slate-500 text-center py-6">لا توجد دراسات DICOM مطابقة على Orthanc حالياً لهذه الحالة.</div>';
+
+      overlay.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden" dir="rtl">
+          <div class="bg-[#0B1F3A] text-white px-5 py-3.5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="text-sm font-extrabold truncate">🩻 دراسات صور DICOM (Orthanc)</h3>
+              <div class="text-[11px] text-teal-300 truncate">${escapeHtml(study.english_name || study.full_name || '')}</div>
+            </div>
+            <button type="button" data-dicom-close class="px-2.5 py-1 text-xs font-bold bg-white/15 hover:bg-white/25 rounded-lg text-white">إغلاق</button>
+          </div>
+          <div class="p-4 space-y-2.5 bg-slate-50 max-h-80 overflow-y-auto">
+            ${data.viewer_url ? `<a href="${escapeHtml(data.viewer_url)}" target="_blank" rel="noopener" class="block w-full text-center py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">فتح الدراسة المربوطة حالياً</a>` : ''}
+            ${listHtml}
+          </div>
+        </div>
+      `;
+      const close = () => overlay.remove();
+      overlay.querySelector('[data-dicom-close]')?.addEventListener('click', close);
+      overlay.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('button[data-dicom-link]');
+        if (!btn) return;
+        const chosen = data.studies[Number(btn.dataset.dicomLink)];
+        if (!chosen) return;
+        btn.disabled = true;
+        try {
+          const linked = await apiFetch(`/api/studies/${encodeURIComponent(study.id)}/dicom-link`, {
+            method: 'POST',
+            body: {
+              orthanc_study_id: chosen.orthanc_study_id,
+              dicom_study_instance_uid: chosen.study_instance_uid
+            }
+          });
+          showToast('تم ربط دراسة DICOM بالحالة بنجاح ✓', 'success');
+          if (typeof onLinked === 'function') onLinked(linked);
+          close();
+          if (linked && linked.viewer_url) window.open(linked.viewer_url, '_blank', 'noopener');
+        } catch (err) {
+          showToast((err && err.message) || 'تعذر ربط الدراسة.', 'error');
+          btn.disabled = false;
+        }
+      });
+      document.body.appendChild(overlay);
+    } catch (err) {
+      showToast((err && err.message) || 'خادم Orthanc غير متصل أو غير مفعّل حالياً.', 'warning');
+    }
+  }
+
   async function openQrUploadModal({ studyId, patientName = '', onUploaded = null } = {}) {
     if (!studyId || typeof document === 'undefined') return;
     const existing = document.getElementById('risQrUploadModal');
@@ -4747,6 +4829,7 @@
     shareOrDownloadAttachment,
     openDocumentPreviewModal,
     openQrUploadModal,
+    openDicomStudiesModal,
     formatWhatsAppPhone,
     buildWhatsAppUrl,
     buildWhatsAppWebUrl,

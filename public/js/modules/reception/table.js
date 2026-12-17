@@ -28,6 +28,8 @@
       <button type="button" data-action="request-edit" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2">
         <span>تعديل بيانات الفحص</span>
       </button>
+      ${isPacsAllowed ? `<button type="button" data-action="dicom-viewer" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 flex items-center justify-between gap-2"><span>🩻 عرض الصور (DICOM)</span></button>` : ''}
+      ${isPacsAllowed ? `<button type="button" data-action="worklist-push" data-id="${s.id}" class="w-full text-right px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-[#0B1F3A] hover:bg-slate-50 flex items-center justify-between gap-2"><span>إرسال إلى Worklist (.wl)</span></button>` : ''}
       ${isPacsAllowed ? `<a href="/api/dicom/worklist-export?study_id=${encodeURIComponent(s.id)}&download=1" class="block w-full text-right px-3 py-1.5 text-xs font-mono font-medium text-slate-500 hover:text-[#0B1F3A] hover:bg-slate-50">تصدير DICOM Worklist</a>` : ''}
 
       <div class="border-t border-slate-100 my-1"></div>
@@ -120,6 +122,7 @@
             <span class="text-xs font-bold text-teal-700 font-mono">${RIS.escapeHtml(s.modality)}</span>
             <span class="text-slate-300">·</span>
             <span class="text-[11px] font-mono ${imgCount > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'} tabular-nums">${imgCount} ${isPacsForRow ? 'صور' : 'مرفق'}</span>
+            ${isPacsForRow && (s.pacs_status === 'mwl_pushed' || s.worklist_sync_status === 'synced') ? '<span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-mono font-bold text-sky-700" title="تم إرسال الحالة إلى قائمة Worklist على أجهزة الأشعة">WL Sent</span>' : ''}
             ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s) : ''}
             ${s.package_code ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[10px] font-mono font-bold text-teal-800">${RIS.escapeHtml(s.package_code)} (${RIS.escapeHtml(s.package_remaining_sessions ?? 0)}/${RIS.escapeHtml(s.package_total_sessions ?? 0)})</span>` : ''}
           </div>

@@ -2882,10 +2882,14 @@
 
   async function initPacsAdminSettings() {
     const urlEl = byId('pacsOrthancUrl');
+    const orthancEnabledEl = byId('pacsOrthancEnabled');
+    const mwlEnabledEl = byId('pacsMwlEnabled');
     const pubEl = byId('pacsOrthancPublicUrl');
     const userEl = byId('pacsOrthancUser');
     const passEl = byId('pacsOrthancPass');
     const mwlEl = byId('pacsMwlDir');
+    const aetEl = byId('pacsDefaultAet');
+    const tplEl = byId('pacsViewerTemplate');
     const typeEl = byId('pacsViewerType');
     const ohifEl = byId('pacsOhifUrl');
     const watchEl = byId('pacsWatchDir');
@@ -2894,12 +2898,17 @@
 
     try {
       const data = await RIS.apiFetch('/api/admin/pacs/config');
+      const saved = (data && data.saved) || {};
       const eff = (data && data.effective) || {};
-      urlEl.value = eff.orthanc_url || '';
+      if (orthancEnabledEl) orthancEnabledEl.checked = Boolean(saved.orthanc_enabled);
+      if (mwlEnabledEl) mwlEnabledEl.checked = Boolean(saved.mwl_enabled);
+      urlEl.value = saved.orthanc_base_url || eff.orthanc_url || '';
       pubEl.value = eff.orthanc_public_url || '';
-      userEl.value = eff.orthanc_user || '';
+      userEl.value = saved.orthanc_username || eff.orthanc_user || '';
       if (eff.orthanc_pass_set && passEl) passEl.placeholder = 'كلمة المرور محفوظة (اتركها فارغة للإبقاء عليها)';
-      mwlEl.value = eff.orthanc_mwl_dir || '';
+      mwlEl.value = saved.mwl_worklist_dir || eff.orthanc_mwl_dir || '';
+      if (aetEl) aetEl.value = saved.dicom_default_aet || 'ORTHANC';
+      if (tplEl) tplEl.value = saved.orthanc_viewer_url_template || '/stone-webviewer/index.html?study={studyUid}';
       typeEl.value = eff.pacs_viewer_type || 'ohif';
       ohifEl.value = eff.ohif_viewer_url || '';
       watchEl.value = eff.pacs_watch_dir || '';
@@ -2912,17 +2921,25 @@
         await RIS.apiFetch('/api/admin/pacs/config', {
           method: 'PUT',
           body: {
+            orthanc_enabled: Boolean(orthancEnabledEl && orthancEnabledEl.checked),
+            mwl_enabled: Boolean(mwlEnabledEl && mwlEnabledEl.checked),
+            orthanc_base_url: urlEl.value.trim(),
             orthanc_url: urlEl.value.trim(),
             orthanc_public_url: pubEl.value.trim(),
+            orthanc_username: userEl.value.trim(),
             orthanc_user: userEl.value.trim(),
+            orthanc_password: passEl.value,
             orthanc_pass: passEl.value,
+            mwl_worklist_dir: mwlEl.value.trim(),
             orthanc_mwl_dir: mwlEl.value.trim(),
+            dicom_default_aet: aetEl ? aetEl.value.trim() : 'ORTHANC',
+            orthanc_viewer_url_template: tplEl ? tplEl.value.trim() : '/stone-webviewer/index.html?study={studyUid}',
             pacs_viewer_type: typeEl.value,
             ohif_viewer_url: ohifEl.value.trim(),
             pacs_watch_dir: watchEl.value.trim()
           }
         });
-        RIS.showToast('تم حفظ إعدادات PACS ومراقب المجلد بنجاح.', 'success');
+        RIS.showToast('تم حفظ إعدادات Orthanc PACS والـ Worklist بنجاح.', 'success');
       } catch (err) {
         RIS.showToast(err.message || 'تعذر حفظ إعدادات PACS.', 'error');
       }
@@ -2931,20 +2948,28 @@
     byId('pacsTestConnectionBtn')?.addEventListener('click', async () => {
       if (badgeEl) badgeEl.textContent = 'جاري الفحص...';
       try {
-        const res = await RIS.apiFetch('/api/admin/pacs/test', { method: 'POST' });
-        const ok = Boolean(res && res.reachable);
+        const res = await RIS.apiFetch('/api/orthanc/test', {
+          method: 'POST',
+          body: {
+            orthanc_base_url: urlEl.value.trim(),
+            orthanc_username: userEl.value.trim(),
+            orthanc_password: passEl.value
+          }
+        });
+        const ok = Boolean(res && res.connected);
         if (badgeEl) {
-          badgeEl.textContent = ok ? 'متصل بـ Orthanc ✓' : 'غير متصل / غير مضبوط';
+          badgeEl.textContent = ok ? `متصل بـ Orthanc ${res.version ? `(${res.version})` : '✓'}` : 'غير متصل / غير مضبوط';
           badgeEl.className = ok
             ? 'px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800'
             : 'px-3 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
         }
+        if (ok) RIS.showToast(`تم الاتصال بخادم Orthanc بنجاح (${res.name || 'Orthanc'} ${res.version || ''}).`, 'success');
       } catch (err) {
         if (badgeEl) {
-          badgeEl.textContent = 'فشل الاتصال';
-          badgeEl.className = 'px-3 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800';
+          badgeEl.textContent = 'غير متصل';
+          badgeEl.className = 'px-3 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
         }
-        RIS.showToast(err.message || 'تعذر الاتصال بخادم Orthanc.', 'error');
+        RIS.showToast(err.message || 'خادم Orthanc غير متصل حالياً.', 'warning');
       }
     });
 
