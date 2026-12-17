@@ -81,8 +81,8 @@ namespace ManzoumaWordHelper
             try { Win32.SetProcessDPIAware(); } catch { }
             try
             {
-                // Enable TLS 1.2 alongside TLS 1.0/1.1 on Windows 7 (.NET 4.x)
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
+                // Enable TLS 1.2 alongside TLS 1.0/1.1 on Windows 7 SP1 (.NET 4.x) while preserving OS defaults
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
             }
             catch { }
 
@@ -823,19 +823,25 @@ namespace ManzoumaWordHelper
 
         void SaveWordDoc()
         {
-            if (_wordDoc == null) throw new Exception("مستند Word غير مفتوح.");
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
+                throw new Exception(attachError);
             _wordDoc.Save();
         }
 
         string GetWordFullText()
         {
-            if (_wordDoc == null) return "";
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
+                throw new Exception(attachError);
             return ((string)_wordDoc.Content.Text ?? "").Replace('\r', '\n').TrimEnd();
         }
 
         string GetWordSelectedText()
         {
-            if (_wordApp == null) return "";
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
+                throw new Exception(attachError);
             return ((string)_wordApp.Selection.Text ?? "").Replace('\r', '\n').Trim();
         }
 
@@ -1071,15 +1077,26 @@ namespace ManzoumaWordHelper
 
         void InsertHtmlIntoWord(string rawHtml, string fallbackText)
         {
-            if (_wordApp == null || _wordDoc == null) return;
             if (string.IsNullOrWhiteSpace(rawHtml) || rawHtml.IndexOf('<') < 0)
+            {
+                InsertTextIntoWord(fallbackText);
+                return;
+            }
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
             {
                 InsertTextIntoWord(fallbackText);
                 return;
             }
             try
             {
-                _wordDoc.Activate();
+                try { _wordApp.Activate(); } catch { }
+                try { _wordDoc.Activate(); } catch { }
+                IntPtr wordHwnd = FindWordMainWindow();
+                if (wordHwnd != IntPtr.Zero)
+                {
+                    try { Win32.SetForegroundWindow(wordHwnd); } catch { }
+                }
                 string cfHtml = BuildCfHtml(rawHtml);
                 var dataObj = new DataObject();
                 dataObj.SetData(DataFormats.Html, cfHtml);
@@ -1087,8 +1104,9 @@ namespace ManzoumaWordHelper
                 Clipboard.SetDataObject(dataObj, true);
                 _wordApp.Selection.Paste();
             }
-            catch
+            catch (Exception ex)
             {
+                LogWarning("InsertHtmlIntoWord", ex);
                 InsertTextIntoWord(fallbackText);
             }
         }
@@ -1607,8 +1625,21 @@ namespace ManzoumaWordHelper
 
         void ExpandSnippetsInWord()
         {
-            if (_wordDoc == null) return;
+            string attachError;
+            if (!EnsureWordAttached(out attachError))
+            {
+                MessageBox.Show(
+                    "تعذر الاتصال بمستند Word لتوسيع الاختصارات:\n" + attachError + "\n(" + GetRuntimeDiagnosticsTag() + ")",
+                    "MedCore / Manzouma",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
+            }
             int replaced = 0;
+            Exception lastErr = null;
+            try { _wordApp.Activate(); } catch { }
+            try { _wordDoc.Activate(); } catch { }
             foreach (var s in _snippets)
             {
                 try
@@ -1620,7 +1651,21 @@ namespace ManzoumaWordHelper
                     find.Replacement.Text = (s.text ?? "").Replace("\r\n", "\r").Replace("\n", "\r");
                     if ((bool)find.Execute(Replace: 2)) replaced++;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    lastErr = ex;
+                    LogWarning("ExpandSnippetsInWord:" + s.code, ex);
+                }
+            }
+            if (replaced == 0 && lastErr != null)
+            {
+                MessageBox.Show(
+                    "تعذر توسيع الاختصارات داخل Word:\n" + lastErr.Message + "\n(" + GetRuntimeDiagnosticsTag() + ")",
+                    "MedCore / Manzouma",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
             }
             MessageBox.Show("تم توسيع " + replaced + " اختصار داخل المستند.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -1661,11 +1706,18 @@ namespace ManzoumaWordHelper
 
         void RunClinicalGuard()
         {
-            var issues = CheckClinicalIssues(GetWordFullText());
-            if (issues.Count == 0)
-                MessageBox.Show("التقرير مستوفٍ لشروط الجودة والتوقيع ✓", "فحص الجودة الذكي", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            else
-                MessageBox.Show("ملاحظات فحص الجودة:\n- " + string.Join("\n- ", issues.ToArray()), "فحص الجودة الذكي", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            try
+            {
+                var issues = CheckClinicalIssues(GetWordFullText());
+                if (issues.Count == 0)
+                    MessageBox.Show("التقرير مستوفٍ لشروط الجودة والتوقيع ✓", "فحص الجودة الذكي", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else
+                    MessageBox.Show("ملاحظات فحص الجودة:\n- " + string.Join("\n- ", issues.ToArray()), "فحص الجودة الذكي", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("تعذر فحص التقرير داخل Word:\n" + ex.Message + "\n(" + GetRuntimeDiagnosticsTag() + ")", "فحص الجودة الذكي", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         Control MakeCardButton(string title, string body, Action onClick)
