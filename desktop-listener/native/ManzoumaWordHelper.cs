@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
@@ -13,7 +14,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace ManzoumaWordHelper
 {
@@ -62,6 +63,12 @@ namespace ManzoumaWordHelper
         public bool custom { get; set; }
     }
 
+    public class PriorItem
+    {
+        public string title { get; set; }
+        public string summary { get; set; }
+    }
+
     public class LaunchConfig
     {
         public string RawLaunchUrl;
@@ -86,12 +93,14 @@ namespace ManzoumaWordHelper
             }
             catch { }
 
+            SetBrowserFeatureEmulation();
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
             if (args.Length > 0 && args[0] == "--self-test")
             {
-                Console.WriteLine("{\"ok\":true,\"runtime\":\"net4-winforms\",\"win7Compatible\":true}");
+                Console.WriteLine("{\"ok\":true,\"runtime\":\"net4-webbrowser\",\"win7Compatible\":true}");
                 return 0;
             }
 
@@ -140,6 +149,25 @@ namespace ManzoumaWordHelper
                     return 1;
                 }
             }
+        }
+
+        static void SetBrowserFeatureEmulation()
+        {
+            try
+            {
+                string exeName = Path.GetFileName(Application.ExecutablePath);
+                if (string.IsNullOrEmpty(exeName)) return;
+                const string regPath = @"Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION";
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(regPath))
+                {
+                    if (key != null)
+                    {
+                        // 11001 = IE11 Edge mode (gracefully falls back to highest installed IE on Win7 SP1)
+                        key.SetValue(exeName, 11001, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
         }
 
         public static LaunchConfig ParseProtocolUrl(string rawUrl)
@@ -202,6 +230,32 @@ namespace ManzoumaWordHelper
         }
     }
 
+    [ComVisible(true)]
+    public class ScriptBridge
+    {
+        readonly CompanionForm _owner;
+        public ScriptBridge(CompanionForm owner) { _owner = owner; }
+
+        public string GetInitialStateJson() { return _owner.BuildStateJson(); }
+        public void SyncReport(string status) { _owner.SyncReportFromButton(status, false); }
+        public void FinalizeReport() { _owner.FinalizeReport(); }
+        public void PrintFinalReport() { _owner.PrintFinalReport(); }
+        public void RunClinicalGuard() { _owner.RunClinicalGuard(); }
+        public void OpenPacs() { _owner.OpenPacsUrl(); }
+        public void RunSpecialtyAction() { _owner.RunSpecialtyInsertAction(); }
+        public void RefreshContext() { _owner.LoadContextAsync(); }
+        public void SetSignature(string sig) { _owner.SetSignatureText(sig); }
+        public void ToggleTopMost() { _owner.ToggleTopMostMode(); }
+        public void InsertTemplate(string scope, int index) { _owner.InsertTemplateByIndex(scope, index); }
+        public void SaveSelectionAsTemplate(string title, string scope) { _owner.SaveWordSelectionAsTemplate(title, scope); }
+        public void InsertSnippetByIndex(int index) { _owner.InsertSnippetByIndex(index); }
+        public void InsertQuickSnippetCode(string code) { _owner.InsertQuickSnippetCode(code); }
+        public void ExpandSnippetsInWord() { _owner.ExpandSnippetsInWord(); }
+        public void AddCustomSnippet(string code, string title, string text) { _owner.AddCustomSnippet(code, title, text); }
+        public void InsertPriorByIndex(int index) { _owner.InsertPriorByIndex(index); }
+        public void SavePatientNote(string body) { _owner.SavePatientRecordNote(body); }
+    }
+
     public class CompanionForm : Form
     {
         readonly LaunchConfig _cfg;
@@ -226,43 +280,39 @@ namespace ManzoumaWordHelper
         string _lastSyncedHash = "";
         volatile bool _finalized = false;
         volatile bool _closing = false;
-        string _pacsUrl = "";
 
-        // UI Controls
-        Label _lblBrand;
-        Label _lblPatientName;
-        Label _lblMeta;
-        Label _lblPhysioBanner;
-        Label _lblStageBadge;
-        Label _lblSyncStatus;
-        TextBox _txtSignature;
-        Button _btnFinal;
-        Button _btnPacs;
-        Button _btnSpecialtyAction;
-        TabControl _tabs;
-        TabPage _tabPriors;
+        // Embedded WebBrowser UI
+        WebBrowser _web;
+        volatile bool _webReady = false;
+
+        // Reactive View State
         string _effectiveMode = "radiology";
-        FlowLayoutPanel _tplListPanel;
-        RadioButton _rbPersonalTpl;
-        RadioButton _rbCenterTpl;
-        ComboBox _cmbModFilter;
-        TextBox _txtNewTplTitle;
-        FlowLayoutPanel _snipListPanel;
-        TextBox _txtQuickCode;
-        TextBox _txtCustomCode;
-        TextBox _txtCustomTitle;
-        TextBox _txtCustomText;
-        FlowLayoutPanel _priorsPanel;
-        RichTextBox _rtbRecord;
-        TextBox _txtRecordNote;
+        bool _pacsEnabled = false;
+        string _pacsUrl = "";
+        string _uiTitle = "المساعد الطبي الذكي";
+        string _priorLabel = "السابقة";
+        string _approveBtn = "اعتماد ✓";
+        string _examLabel = "الفحص";
+        string _specialtyActionLabel = "";
+        string _patientName = "جاري تحميل بيانات الحالة...";
+        string _metaText = "—";
+        string _stageStatus = "draft";
+        string _signatureText = "";
+        bool _syncOk = true;
+        string _syncText = "جاري التحميل...";
+        string _physioBannerText = "";
+        bool _physioBannerUrgent = false;
+        string _patientRecordText = "";
 
         List<Dictionary<string, object>> _personalTemplates = new List<Dictionary<string, object>>();
         List<Dictionary<string, object>> _centerTemplates = new List<Dictionary<string, object>>();
         List<SnippetItem> _snippets = new List<SnippetItem>();
+        List<PriorItem> _priors = new List<PriorItem>();
 
         public CompanionForm(LaunchConfig cfg)
         {
             _cfg = cfg;
+            _signatureText = cfg.Signature ?? "";
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _appDataDir = Path.Combine(localApp, "ManzoumaWordHelper");
             string nonce = Guid.NewGuid().ToString("N").Substring(0, 10);
@@ -304,467 +354,163 @@ namespace ManzoumaWordHelper
         void InitializeUi()
         {
             Text = "MedCore / Manzouma — المساعد الطبي الذكي (" + GetRuntimeDiagnosticsTag() + ")";
-            RightToLeft = RightToLeft.Yes;
-            RightToLeftLayout = true;
-            Font = new Font("Segoe UI", 9f);
-            BackColor = Color.FromArgb(248, 250, 252);
-            ForeColor = Color.FromArgb(15, 23, 42);
+            BackColor = Color.FromArgb(15, 23, 42);
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             StartPosition = FormStartPosition.Manual;
+            TopMost = true;
 
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(area.Left, area.Top);
-            Size = new Size(380, area.Height);
-            MinimumSize = new Size(340, 520);
+            Size = new Size(376, area.Height);
+            MinimumSize = new Size(320, 500);
 
-            Color cBg = Color.FromArgb(248, 250, 252);       // #F8FAFC
-            Color cHeader = Color.FromArgb(15, 23, 42);      // #0F172A
-            Color cPrimary = Color.FromArgb(15, 118, 110);   // #0F766E
-            Color cPrimaryHover = Color.FromArgb(13, 148, 136); // #0D9488
-            Color cDarkBtn = Color.FromArgb(30, 41, 59);     // #1E293B
-            Color cDarkHover = Color.FromArgb(51, 65, 85);   // #334155
-            Color cSoftBg = Color.FromArgb(241, 245, 249);   // #F1F5F9
-            Color cSoftHover = Color.FromArgb(226, 232, 240); // #E2E8F0
-            Color cBorder = Color.FromArgb(226, 232, 240);   // #E2E8F0
-            Color cMuted = Color.FromArgb(100, 116, 139);    // #64748B
-
-            // Top bar
-            var topBar = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 44,
-                BackColor = cHeader,
-                Padding = new Padding(12, 0, 12, 0)
-            };
-            _lblBrand = new Label
-            {
-                Text = "⚡ MedCore — المساعد الطبي",
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                AutoSize = true,
-                Dock = DockStyle.Left,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            _lblSyncStatus = new Label
-            {
-                Text = "جاري التحميل...",
-                ForeColor = Color.FromArgb(153, 246, 228),
-                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
-                AutoSize = true,
-                Dock = DockStyle.Right,
-                TextAlign = ContentAlignment.MiddleRight
-            };
-            topBar.Controls.Add(_lblSyncStatus);
-            topBar.Controls.Add(_lblBrand);
-
-            // Case Card (clean white card with subtle bottom divider)
-            var casePanel = new Panel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                BackColor = Color.White,
-                Padding = new Padding(12, 10, 12, 10)
-            };
-            var caseDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
-
-            var caseStack = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 7,
-                BackColor = Color.White,
-                Margin = new Padding(0),
-                Padding = new Padding(0)
-            };
-            caseStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            // Row 0: Patient Name + Stage Badge
-            var headerRow = new TableLayoutPanel
+            _web = new WebBrowser
             {
                 Dock = DockStyle.Fill,
-                AutoSize = true,
-                ColumnCount = 2,
-                RowCount = 1,
-                Margin = new Padding(0, 0, 0, 4)
+                AllowWebBrowserDrop = false,
+                IsWebBrowserContextMenuEnabled = false,
+                WebBrowserShortcutsEnabled = true,
+                ScriptErrorsSuppressed = true
             };
-            headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            _lblPatientName = new Label
+            _web.ObjectForScripting = new ScriptBridge(this);
+            _web.DocumentCompleted += (s, e) =>
             {
-                Text = "جاري تحميل بيانات الحالة...",
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(15, 23, 42),
-                Dock = DockStyle.Fill,
-                AutoEllipsis = true,
-                Height = 24,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            _lblStageBadge = new Label
-            {
-                Text = "قيد التحميل",
-                Font = new Font("Segoe UI", 7.8f, FontStyle.Bold),
-                BackColor = cSoftBg,
-                ForeColor = Color.FromArgb(51, 65, 85),
-                TextAlign = ContentAlignment.MiddleCenter,
-                AutoSize = false,
-                Size = new Size(92, 22),
-                Margin = new Padding(6, 1, 0, 0)
-            };
-            headerRow.Controls.Add(_lblPatientName, 0, 0);
-            headerRow.Controls.Add(_lblStageBadge, 1, 0);
-
-            // Row 1: Meta Info
-            _lblMeta = new Label
-            {
-                Text = "—",
-                Font = new Font("Segoe UI", 8.2f),
-                ForeColor = cMuted,
-                Dock = DockStyle.Fill,
-                Height = 20,
-                AutoEllipsis = true,
-                Margin = new Padding(0, 0, 0, 8)
+                _webReady = true;
+                PushStateToUi();
             };
 
-            // Row 2: Signature Input
-            var sigRow = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                AutoSize = true,
-                ColumnCount = 2,
-                RowCount = 1,
-                Margin = new Padding(0, 0, 0, 8)
-            };
-            sigRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            sigRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            var lblSig = new Label
-            {
-                Text = "التوقيع:",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(51, 65, 85),
-                AutoSize = true,
-                Anchor = AnchorStyles.Right,
-                Margin = new Padding(0, 4, 6, 0)
-            };
-            _txtSignature = new TextBox
-            {
-                Text = _cfg.Signature ?? "",
-                Dock = DockStyle.Fill,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 9f),
-                BackColor = cBg,
-                ForeColor = Color.FromArgb(15, 23, 42)
-            };
-            sigRow.Controls.Add(lblSig, 0, 0);
-            sigRow.Controls.Add(_txtSignature, 1, 0);
-
-            // Row 3: Primary Action Row (Draft / Partial / Final / Print)
-            var actionRow1 = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                Height = 38,
-                ColumnCount = 4,
-                RowCount = 1,
-                Margin = new Padding(0, 0, 0, 6)
-            };
-            for (int i = 0; i < 4; i++) actionRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-
-            var btnDraft = MakeStyledBtn("Draft", cSoftBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
-            var btnPartial = MakeStyledBtn("Partial", Color.FromArgb(254, 243, 199), Color.FromArgb(146, 64, 14), Color.FromArgb(253, 230, 138), Color.FromArgb(252, 211, 77));
-            _btnFinal = MakeStyledBtn("اعتماد ✓", cPrimary, Color.White, cPrimaryHover, cPrimary);
-            var btnPrint = MakeStyledBtn("Print 🖨", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
-
-            btnDraft.Click += (s, e) => SyncReportFromButton("draft", false);
-            btnPartial.Click += (s, e) => SyncReportFromButton("partial", false);
-            _btnFinal.Click += (s, e) => FinalizeReport();
-            btnPrint.Click += (s, e) => PrintFinalReport();
-
-            actionRow1.Controls.Add(btnDraft, 0, 0);
-            actionRow1.Controls.Add(btnPartial, 1, 0);
-            actionRow1.Controls.Add(_btnFinal, 2, 0);
-            actionRow1.Controls.Add(btnPrint, 3, 0);
-
-            // Row 4: Secondary Tools Row (Guard / PACS or Specialty / Refresh)
-            var actionRow2 = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                Height = 34,
-                ColumnCount = 3,
-                RowCount = 1,
-                Margin = new Padding(0, 0, 0, 6)
-            };
-            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
-            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
-            actionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28f));
-
-            var btnGuard = MakeStyledBtn("🛡 فحص الجودة", cBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
-            var midSlot = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
-            _btnPacs = MakeStyledBtn("🩻 صور PACS", Color.FromArgb(240, 253, 250), cPrimary, Color.FromArgb(204, 251, 241), Color.FromArgb(153, 246, 228));
-            _btnPacs.Visible = false;
-            _btnSpecialtyAction = MakeStyledBtn("إدراج جدول", Color.FromArgb(238, 242, 255), Color.FromArgb(49, 46, 129), Color.FromArgb(224, 231, 255), Color.FromArgb(199, 210, 254));
-            _btnSpecialtyAction.Visible = false;
-            midSlot.Controls.Add(_btnPacs);
-            midSlot.Controls.Add(_btnSpecialtyAction);
-            var btnRefresh = MakeStyledBtn("↻ تحديث", cBg, Color.FromArgb(30, 41, 59), cSoftHover, cBorder);
-
-            btnGuard.Click += (s, e) => RunClinicalGuard();
-            _btnPacs.Click += (s, e) => OpenSafeHttpUrl(_pacsUrl);
-            _btnSpecialtyAction.Click += (s, e) => RunSpecialtyInsertAction();
-            btnRefresh.Click += (s, e) => LoadContextAsync();
-
-            actionRow2.Controls.Add(btnGuard, 0, 0);
-            actionRow2.Controls.Add(midSlot, 1, 0);
-            actionRow2.Controls.Add(btnRefresh, 2, 0);
-
-            // Row 5: Auto-save hint
-            var lblHint = new Label
-            {
-                Text = "يتم الحفظ والمزامنة تلقائياً عند الضغط على Ctrl+S داخل Word",
-                Font = new Font("Segoe UI", 7.8f),
-                ForeColor = cMuted,
-                Dock = DockStyle.Fill,
-                Height = 18,
-                Margin = new Padding(0, 2, 0, 2)
-            };
-
-            // Row 6: Physio package banner (optional)
-            _lblPhysioBanner = new Label
-            {
-                Text = "",
-                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
-                BackColor = Color.FromArgb(238, 242, 255),
-                ForeColor = Color.FromArgb(55, 48, 163),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Dock = DockStyle.Fill,
-                Height = 26,
-                Margin = new Padding(0, 4, 0, 0),
-                Visible = false
-            };
-
-            caseStack.Controls.Add(headerRow, 0, 0);
-            caseStack.Controls.Add(_lblMeta, 0, 1);
-            caseStack.Controls.Add(sigRow, 0, 2);
-            caseStack.Controls.Add(actionRow1, 0, 3);
-            caseStack.Controls.Add(actionRow2, 0, 4);
-            caseStack.Controls.Add(lblHint, 0, 5);
-            caseStack.Controls.Add(_lblPhysioBanner, 0, 6);
-            casePanel.Controls.Add(caseStack);
-
-            // Tabs container with padding
-            var tabsHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 8, 8, 8), BackColor = cBg };
-            _tabs = new TabControl
-            {
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Padding = new Point(10, 5)
-            };
-
-            // Tab 1: Templates
-            var tabTpl = new TabPage("القوالب") { BackColor = cBg, Padding = new Padding(0) };
-            var tplTop = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                ColumnCount = 1,
-                RowCount = 3,
-                Padding = new Padding(10, 8, 10, 8),
-                BackColor = Color.White
-            };
-            tplTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            var tplFilterRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 0, 0, 6) };
-            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            tplFilterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            _rbPersonalTpl = new RadioButton { Text = "قوالبي الخاصة", Checked = true, AutoSize = true, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 3, 10, 0) };
-            _rbCenterTpl = new RadioButton { Text = "قوالب المركز", AutoSize = true, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 3, 10, 0) };
-            _cmbModFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.5f), FlatStyle = FlatStyle.Flat };
-            _cmbModFilter.Items.AddRange(new object[] { "الكل", "CT", "MRI", "US", "X-Ray" });
-            _cmbModFilter.SelectedIndex = 0;
-            _rbPersonalTpl.CheckedChanged += (s, e) => RenderTemplates();
-            _rbCenterTpl.CheckedChanged += (s, e) => RenderTemplates();
-            _cmbModFilter.SelectedIndexChanged += (s, e) => RenderTemplates();
-            tplFilterRow.Controls.Add(_rbPersonalTpl, 0, 0);
-            tplFilterRow.Controls.Add(_rbCenterTpl, 1, 0);
-            tplFilterRow.Controls.Add(_cmbModFilter, 2, 0);
-
-            var tplSaveRow = new TableLayoutPanel { Dock = DockStyle.Fill, Height = 32, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 6) };
-            tplSaveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60f));
-            tplSaveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40f));
-            _txtNewTplTitle = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 3, 6, 3) };
-            var btnSaveSelTpl = MakeStyledBtn("＋ حفظ المحدد", cPrimary, Color.White, cPrimaryHover, cPrimary);
-            btnSaveSelTpl.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
-            btnSaveSelTpl.Click += (s, e) => SaveWordSelectionAsTemplate();
-            tplSaveRow.Controls.Add(_txtNewTplTitle, 0, 0);
-            tplSaveRow.Controls.Add(btnSaveSelTpl, 1, 0);
-
-            var lblTplSub = new Label { Text = "اضغط على أي قالب لإدراجه مباشرة عند المؤشر في Word:", Font = new Font("Segoe UI", 7.8f), ForeColor = cMuted, Dock = DockStyle.Fill, Height = 18 };
-            tplTop.Controls.Add(tplFilterRow, 0, 0);
-            tplTop.Controls.Add(tplSaveRow, 0, 1);
-            tplTop.Controls.Add(lblTplSub, 0, 2);
-
-            var tplDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
-            _tplListPanel = MakeCardListPanel(cBg);
-            tabTpl.Controls.Add(_tplListPanel);
-            tabTpl.Controls.Add(tplDivider);
-            tabTpl.Controls.Add(tplTop);
-
-            // Tab 2: Snippets #
-            var tabSnip = new TabPage("الاختصارات #") { BackColor = cBg, Padding = new Padding(0) };
-            var snipTop = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                Height = 46,
-                ColumnCount = 3,
-                RowCount = 1,
-                Padding = new Padding(8, 7, 8, 7),
-                BackColor = Color.White
-            };
-            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
-            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24f));
-            snipTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34f));
-            _txtQuickCode = new TextBox { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9f), BackColor = cBg, Margin = new Padding(0, 3, 6, 3) };
-            var btnInsertCode = MakeStyledBtn("إدراج", cPrimary, Color.White, cPrimaryHover, cPrimary);
-            var btnExpandAll = MakeStyledBtn("توسيع بالمستند", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
-            btnInsertCode.Click += (s, e) => InsertQuickSnippetCode();
-            btnExpandAll.Click += (s, e) => ExpandSnippetsInWord();
-            snipTop.Controls.Add(_txtQuickCode, 0, 0);
-            snipTop.Controls.Add(btnInsertCode, 1, 0);
-            snipTop.Controls.Add(btnExpandAll, 2, 0);
-
-            var snipTopDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = cBorder };
-
-            var snipAdd = new TableLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                AutoSize = true,
-                ColumnCount = 1,
-                RowCount = 3,
-                Padding = new Padding(8, 8, 8, 8),
-                BackColor = Color.White
-            };
-            snipAdd.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            var snipAddRow1 = new TableLayoutPanel { Dock = DockStyle.Fill, Height = 28, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 5) };
-            snipAddRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30f));
-            snipAddRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70f));
-            _txtCustomCode = new TextBox { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No, Text = "#", BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 1, 5, 1) };
-            _txtCustomTitle = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 1, 0, 1) };
-            snipAddRow1.Controls.Add(_txtCustomCode, 0, 0);
-            snipAddRow1.Controls.Add(_txtCustomTitle, 1, 0);
-            _txtCustomText = new TextBox { Dock = DockStyle.Fill, Height = 44, Multiline = true, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 0, 0, 6) };
-            var btnAddCustom = MakeStyledBtn("＋ حفظ اختصار خاص", cDarkBtn, Color.White, cDarkHover, cDarkBtn);
-            btnAddCustom.Height = 30;
-            btnAddCustom.Click += (s, e) => AddCustomSnippet();
-            snipAdd.Controls.Add(snipAddRow1, 0, 0);
-            snipAdd.Controls.Add(_txtCustomText, 0, 1);
-            snipAdd.Controls.Add(btnAddCustom, 0, 2);
-
-            var snipBotDivider = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = cBorder };
-            _snipListPanel = MakeCardListPanel(cBg);
-            tabSnip.Controls.Add(_snipListPanel);
-            tabSnip.Controls.Add(snipTopDivider);
-            tabSnip.Controls.Add(snipTop);
-            tabSnip.Controls.Add(snipBotDivider);
-            tabSnip.Controls.Add(snipAdd);
-
-            // Tab 3: Priors
-            _tabPriors = new TabPage("السابقة") { BackColor = cBg, Padding = new Padding(0) };
-            _priorsPanel = MakeCardListPanel(cBg);
-            _tabPriors.Controls.Add(_priorsPanel);
-
-            // Tab 4: Patient Record
-            var tabRecord = new TabPage("بطاقة المريض") { BackColor = cBg, Padding = new Padding(0) };
-            _rtbRecord = new RichTextBox
-            {
-                Dock = DockStyle.Fill,
-                ReadOnly = true,
-                BackColor = Color.White,
-                ForeColor = Color.FromArgb(30, 41, 59),
-                Font = new Font("Segoe UI", 9f),
-                BorderStyle = BorderStyle.None
-            };
-            var recDivider = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = cBorder };
-            var recBottom = new TableLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                AutoSize = true,
-                ColumnCount = 1,
-                RowCount = 2,
-                Padding = new Padding(8, 8, 8, 8),
-                BackColor = Color.White
-            };
-            recBottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            _txtRecordNote = new TextBox { Dock = DockStyle.Fill, Height = 46, Multiline = true, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5f), BackColor = cBg, Margin = new Padding(0, 0, 0, 6) };
-            var btnSaveNote = MakeStyledBtn("حفظ ملاحظة بالملف الدائم", cPrimary, Color.White, cPrimaryHover, cPrimary);
-            btnSaveNote.Height = 30;
-            btnSaveNote.Click += (s, e) => SavePatientRecordNote();
-            recBottom.Controls.Add(_txtRecordNote, 0, 0);
-            recBottom.Controls.Add(btnSaveNote, 0, 1);
-            tabRecord.Controls.Add(_rtbRecord);
-            tabRecord.Controls.Add(recDivider);
-            tabRecord.Controls.Add(recBottom);
-
-            _tabs.TabPages.AddRange(new TabPage[] { tabTpl, tabSnip, _tabPriors, tabRecord });
-            tabsHost.Controls.Add(_tabs);
-
-            Controls.Add(tabsHost);
-            Controls.Add(caseDivider);
-            Controls.Add(casePanel);
-            Controls.Add(topBar);
+            Controls.Add(_web);
+            _web.DocumentText = BuildEmbeddedUiHtml();
         }
 
-        Button MakeStyledBtn(string text, Color bg, Color fg, Color hoverBg, Color borderColor)
+        public void ToggleTopMostMode()
         {
-            var btn = new Button
-            {
-                Text = text,
-                BackColor = bg,
-                ForeColor = fg,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
-                Dock = DockStyle.Fill,
-                Margin = new Padding(2, 1, 2, 1),
-                Cursor = Cursors.Hand,
-                UseVisualStyleBackColor = false
-            };
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = borderColor;
-            btn.FlatAppearance.MouseOverBackColor = hoverBg;
-            btn.FlatAppearance.MouseDownBackColor = hoverBg;
-            return btn;
+            TopMost = !TopMost;
+            PushStateToUi();
         }
 
-        FlowLayoutPanel MakeCardListPanel(Color bg)
+        public void SetSignatureText(string sig)
         {
-            var flp = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                AutoScroll = true,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                BackColor = bg,
-                Padding = new Padding(8, 8, 8, 8)
-            };
-            flp.SizeChanged += (s, e) => SyncCardWidths(flp);
-            return flp;
+            _signatureText = (sig ?? "").Trim();
         }
 
-        void SyncCardWidths(FlowLayoutPanel flp)
+        public void OpenPacsUrl()
         {
-            if (flp == null) return;
-            int w = Math.Max(220, flp.ClientSize.Width - flp.Padding.Horizontal - 6);
-            foreach (Control c in flp.Controls)
+            if (_pacsEnabled && !string.IsNullOrEmpty(_pacsUrl))
             {
-                if (c is Button) c.Width = w;
+                OpenSafeHttpUrl(_pacsUrl);
             }
+        }
+
+        public string BuildStateJson()
+        {
+            var pTpls = new List<object>();
+            for (int i = 0; i < _personalTemplates.Count; i++)
+            {
+                var t = _personalTemplates[i];
+                string tMod = Convert.ToString(t.ContainsKey("modality") ? t["modality"] : "");
+                string tTitle = Convert.ToString(t.ContainsKey("title") ? t["title"] : "");
+                string body = StripHtml(Convert.ToString(t.ContainsKey("template_body") ? t["template_body"] : ""));
+                pTpls.Add(new
+                {
+                    index = i,
+                    modality = tMod,
+                    title = tTitle,
+                    preview = body.Length > 100 ? body.Substring(0, 100) + "..." : body
+                });
+            }
+
+            var cTpls = new List<object>();
+            for (int i = 0; i < _centerTemplates.Count; i++)
+            {
+                var t = _centerTemplates[i];
+                string tMod = Convert.ToString(t.ContainsKey("modality") ? t["modality"] : "");
+                string tTitle = Convert.ToString(t.ContainsKey("title") ? t["title"] : "");
+                string body = StripHtml(Convert.ToString(t.ContainsKey("template_body") ? t["template_body"] : ""));
+                cTpls.Add(new
+                {
+                    index = i,
+                    modality = tMod,
+                    title = tTitle,
+                    preview = body.Length > 100 ? body.Substring(0, 100) + "..." : body
+                });
+            }
+
+            var snips = new List<object>();
+            for (int i = 0; i < _snippets.Count; i++)
+            {
+                var s = _snippets[i];
+                snips.Add(new
+                {
+                    index = i,
+                    code = s.code ?? "",
+                    title = s.title ?? "",
+                    modality = s.modality ?? "",
+                    text = s.text ?? "",
+                    custom = s.custom
+                });
+            }
+
+            var priors = new List<object>();
+            for (int i = 0; i < _priors.Count; i++)
+            {
+                priors.Add(new
+                {
+                    index = i,
+                    title = _priors[i].title ?? "",
+                    summary = _priors[i].summary ?? ""
+                });
+            }
+
+            var payload = new Dictionary<string, object>
+            {
+                { "version", BuildInfo.Version },
+                { "diagTag", GetRuntimeDiagnosticsTag() },
+                { "topMost", TopMost },
+                { "syncOk", _syncOk },
+                { "syncText", _syncText },
+                { "effectiveMode", _effectiveMode },
+                { "pacsEnabled", _pacsEnabled && !string.IsNullOrEmpty(_pacsUrl) },
+                { "specialtyActionLabel", _specialtyActionLabel },
+                { "uiTitle", _uiTitle },
+                { "priorLabel", _priorLabel },
+                { "approveBtn", _approveBtn },
+                { "examLabel", _examLabel },
+                { "patientName", _patientName },
+                { "metaText", _metaText },
+                { "stageStatus", _stageStatus },
+                { "signature", _signatureText },
+                { "physioBannerText", _physioBannerText },
+                { "physioBannerUrgent", _physioBannerUrgent },
+                { "personalTemplates", pTpls },
+                { "centerTemplates", cTpls },
+                { "snippets", snips },
+                { "priors", priors },
+                { "patientRecordText", _patientRecordText }
+            };
+            return _json.Serialize(payload);
+        }
+
+        void PushStateToUi()
+        {
+            if (_closing) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke((Action)PushStateToUi); } catch { }
+                return;
+            }
+            if (!_webReady || _web == null || _web.Document == null) return;
+            try
+            {
+                _web.Document.InvokeScript("renderApp", new object[] { BuildStateJson() });
+            }
+            catch { }
         }
 
         void OnFormLoad(object sender, EventArgs e)
         {
             LoadSnippets();
-            RenderSnippets();
+            PushStateToUi();
             // Non-blocking background check for newer helper binary on the local server (3s timeout)
             CheckForSelfUpdateAsync();
             // Load case context, templates, and specialty snippets immediately in parallel (non-blocking)
@@ -808,7 +554,7 @@ namespace ManzoumaWordHelper
                 StartWordPollTimer();
                 StartRecoveryBackupTimer();
                 DockSideBySide();
-                SetSyncUi(true, "متصل بـ Word ✓ · " + GetRuntimeDiagnosticsTag());
+                SetSyncUi(true, "متصل بـ Word ✓");
             }
             catch (Exception ex)
             {
@@ -890,7 +636,7 @@ namespace ManzoumaWordHelper
 
                     BeginInvoke((Action)(() =>
                     {
-                        SetSyncUi(true, "يتوفر تحديث جديد، جارٍ التحديث وإعادة التشغيل...");
+                        SetSyncUi(true, "يتوفر تحديث جديد، جارٍ التحديث...");
                     }));
 
                     int pid = Process.GetCurrentProcess().Id;
@@ -1532,8 +1278,7 @@ namespace ManzoumaWordHelper
                 if (!forceUpload && status == "draft" && hash == _lastSyncedHash) return null;
 
                 SetSyncUi(true, "جاري المزامنة...");
-                string sig = "";
-                try { Invoke((Action)(() => { sig = _txtSignature.Text.Trim(); })); } catch { sig = _cfg.Signature ?? ""; }
+                string sig = _signatureText ?? "";
 
                 var qs = new List<string> { "status=" + Uri.EscapeDataString(status) };
                 if (!string.IsNullOrEmpty(sig)) qs.Add("signature_name=" + Uri.EscapeDataString(sig));
@@ -1552,12 +1297,12 @@ namespace ManzoumaWordHelper
             }
         }
 
-        void SyncReportFromButton(string status, bool closeWord)
+        public void SyncReportFromButton(string status, bool closeWord)
         {
             try
             {
                 SaveWordDoc();
-                var res = UploadIfChanged(status, true);
+                UploadIfChanged(status, true);
                 SetStageBadge(status);
                 if (closeWord && _wordDoc != null)
                 {
@@ -1571,7 +1316,7 @@ namespace ManzoumaWordHelper
             }
         }
 
-        void FinalizeReport()
+        public void FinalizeReport()
         {
             try
             {
@@ -1588,7 +1333,7 @@ namespace ManzoumaWordHelper
                     if (dr != DialogResult.Yes) return;
                 }
 
-                var res = UploadIfChanged("final", true);
+                UploadIfChanged("final", true);
                 _finalized = true;
                 ClearRecoveryBackup();
                 SetStageBadge("completed");
@@ -1600,7 +1345,7 @@ namespace ManzoumaWordHelper
             }
         }
 
-        void PrintFinalReport()
+        public void PrintFinalReport()
         {
             try
             {
@@ -1621,7 +1366,7 @@ namespace ManzoumaWordHelper
             }
         }
 
-        void LoadContextAsync()
+        public void LoadContextAsync()
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1636,13 +1381,14 @@ namespace ManzoumaWordHelper
                         ApplyContext(ctx);
                         ApplyTemplates(tpls);
                         ApplyPatientRecord(rec);
+                        PushStateToUi();
                     }));
                 }
                 catch { }
             });
         }
 
-        void RunSpecialtyInsertAction()
+        public void RunSpecialtyInsertAction()
         {
             if (string.Equals(_effectiveMode, "lab", StringComparison.OrdinalIgnoreCase))
             {
@@ -1677,12 +1423,12 @@ namespace ManzoumaWordHelper
             _effectiveMode = ctx.ContainsKey("effective_mode")
                 ? Convert.ToString(ctx["effective_mode"] ?? "radiology").Trim().ToLowerInvariant()
                 : "radiology";
-            bool pacsEnabled = ctx.ContainsKey("pacs_enabled")
+            _pacsEnabled = ctx.ContainsKey("pacs_enabled")
                 ? Convert.ToBoolean(ctx["pacs_enabled"])
                 : string.Equals(_effectiveMode, "radiology", StringComparison.OrdinalIgnoreCase);
 
             var modeUi = ctx.ContainsKey("mode_ui") ? ctx["mode_ui"] as Dictionary<string, object> : null;
-            string examLabel = "الفحص";
+            _examLabel = "الفحص";
             if (modeUi != null)
             {
                 string uiTitle = Convert.ToString(modeUi.ContainsKey("title") ? modeUi["title"] : "");
@@ -1691,52 +1437,32 @@ namespace ManzoumaWordHelper
                 string exLbl = Convert.ToString(modeUi.ContainsKey("exam_label") ? modeUi["exam_label"] : "");
                 if (!string.IsNullOrWhiteSpace(uiTitle))
                 {
-                    Text = "MedCore — " + uiTitle;
-                    if (_lblBrand != null) _lblBrand.Text = "⚡ " + uiTitle;
+                    _uiTitle = uiTitle;
+                    Text = "MedCore — " + uiTitle + " (" + GetRuntimeDiagnosticsTag() + ")";
                 }
-                if (!string.IsNullOrWhiteSpace(priorLabel) && _tabPriors != null) _tabPriors.Text = priorLabel;
-                if (!string.IsNullOrWhiteSpace(approveBtn) && _btnFinal != null) _btnFinal.Text = approveBtn;
-                if (!string.IsNullOrWhiteSpace(exLbl)) examLabel = exLbl;
+                if (!string.IsNullOrWhiteSpace(priorLabel)) _priorLabel = priorLabel;
+                if (!string.IsNullOrWhiteSpace(approveBtn)) _approveBtn = approveBtn;
+                if (!string.IsNullOrWhiteSpace(exLbl)) _examLabel = exLbl;
             }
 
-            // Configure specialty-specific action button & strictly hide PACS outside radiology
-            if (_btnSpecialtyAction != null)
-            {
-                if (_effectiveMode == "lab")
-                {
-                    _btnSpecialtyAction.Text = "📊 جدول تحليل";
-                    _btnSpecialtyAction.Visible = true;
-                }
-                else if (_effectiveMode == "clinic")
-                {
-                    _btnSpecialtyAction.Text = "💊 هيكل روشتة";
-                    _btnSpecialtyAction.Visible = true;
-                }
-                else
-                {
-                    _btnSpecialtyAction.Visible = false;
-                }
-            }
+            if (_effectiveMode == "lab") _specialtyActionLabel = "📊 جدول تحليل";
+            else if (_effectiveMode == "clinic") _specialtyActionLabel = "💊 هيكل روشتة";
+            else _specialtyActionLabel = "";
 
-            // Physio package remaining sessions banner
-            if (_lblPhysioBanner != null)
+            var pkgInfo = ctx.ContainsKey("physio_package_info") ? ctx["physio_package_info"] as Dictionary<string, object> : null;
+            if (_effectiveMode == "physio" && pkgInfo != null)
             {
-                var pkgInfo = ctx.ContainsKey("physio_package_info") ? ctx["physio_package_info"] as Dictionary<string, object> : null;
-                if (_effectiveMode == "physio" && pkgInfo != null)
-                {
-                    int rem = pkgInfo.ContainsKey("remaining_sessions") ? Convert.ToInt32(pkgInfo["remaining_sessions"]) : 0;
-                    int tot = pkgInfo.ContainsKey("total_sessions") ? Convert.ToInt32(pkgInfo["total_sessions"]) : 0;
-                    _lblPhysioBanner.Text = rem <= 1
-                        ? "⚠ الباقة: متبقي " + rem + " من " + tot + " جلسة — يُنصح بتجديد الباقة"
-                        : "الباقة: متبقي " + rem + " من " + tot + " جلسة";
-                    _lblPhysioBanner.BackColor = rem <= 1 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(238, 242, 255);
-                    _lblPhysioBanner.ForeColor = rem <= 1 ? Color.FromArgb(153, 27, 27) : Color.FromArgb(55, 48, 163);
-                    _lblPhysioBanner.Visible = true;
-                }
-                else
-                {
-                    _lblPhysioBanner.Visible = false;
-                }
+                int rem = pkgInfo.ContainsKey("remaining_sessions") ? Convert.ToInt32(pkgInfo["remaining_sessions"]) : 0;
+                int tot = pkgInfo.ContainsKey("total_sessions") ? Convert.ToInt32(pkgInfo["total_sessions"]) : 0;
+                _physioBannerUrgent = rem <= 1;
+                _physioBannerText = rem <= 1
+                    ? "⚠ الباقة: متبقي " + rem + " من " + tot + " جلسة — يُنصح بتجديد الباقة"
+                    : "الباقة: متبقي " + rem + " من " + tot + " جلسة";
+            }
+            else
+            {
+                _physioBannerText = "";
+                _physioBannerUrgent = false;
             }
 
             // Load mode-specific quick snippets from server context (+ user custom snippets)
@@ -1764,7 +1490,6 @@ namespace ManzoumaWordHelper
                     });
                 }
                 _snippets = merged;
-                RenderSnippets();
             }
 
             var study = ctx.ContainsKey("study") ? ctx["study"] as Dictionary<string, object> : null;
@@ -1778,20 +1503,24 @@ namespace ManzoumaWordHelper
                 string arName = study.ContainsKey("full_name") && study["full_name"] != null
                     ? Convert.ToString(study["full_name"]).Trim()
                     : "";
-                _lblPatientName.Text = !string.IsNullOrEmpty(enName) ? enName : (!string.IsNullOrEmpty(arName) ? arName : "—");
+                _patientName = !string.IsNullOrEmpty(enName) ? enName : (!string.IsNullOrEmpty(arName) ? arName : "—");
                 string age = study.ContainsKey("age") && study["age"] != null ? Convert.ToString(study["age"]) + " س" : "";
                 string mod = Convert.ToString(study.ContainsKey("modality") ? study["modality"] : "");
                 string sname = Convert.ToString(study.ContainsKey("study_name") ? study["study_name"] : "");
                 string acc = Convert.ToString(study.ContainsKey("accession_number") ? study["accession_number"] : "");
-                _lblMeta.Text = examLabel + ": " + string.Join(" · ", new[] { age, mod, sname, acc });
-                SetStageBadge(Convert.ToString(study.ContainsKey("status") ? study["status"] : "waiting"));
-                _pacsUrl = pacsEnabled ? Convert.ToString(study.ContainsKey("pacs_viewer_url") ? study["pacs_viewer_url"] : "") : "";
-                _btnPacs.Visible = pacsEnabled && !string.IsNullOrEmpty(_pacsUrl);
-                if (string.IsNullOrWhiteSpace(_txtSignature.Text) && study.ContainsKey("signature_name"))
-                    _txtSignature.Text = Convert.ToString(study["signature_name"] ?? "");
+                var metaParts = new List<string>();
+                if (!string.IsNullOrEmpty(age)) metaParts.Add(age);
+                if (!string.IsNullOrEmpty(mod)) metaParts.Add(mod);
+                if (!string.IsNullOrEmpty(sname)) metaParts.Add(sname);
+                if (!string.IsNullOrEmpty(acc)) metaParts.Add(acc);
+                _metaText = _examLabel + ": " + string.Join(" · ", metaParts.ToArray());
+                _stageStatus = Convert.ToString(study.ContainsKey("status") ? study["status"] : "waiting");
+                _pacsUrl = _pacsEnabled ? Convert.ToString(study.ContainsKey("pacs_viewer_url") ? study["pacs_viewer_url"] : "") : "";
+                if (string.IsNullOrWhiteSpace(_signatureText) && study.ContainsKey("signature_name"))
+                    _signatureText = Convert.ToString(study["signature_name"] ?? "");
             }
 
-            _priorsPanel.Controls.Clear();
+            _priors.Clear();
             var priors = ctx.ContainsKey("prior_studies")
                 ? ctx["prior_studies"] as System.Collections.ArrayList
                 : (ctx.ContainsKey("priorStudies") ? ctx["priorStudies"] as System.Collections.ArrayList : null);
@@ -1800,17 +1529,11 @@ namespace ManzoumaWordHelper
                 foreach (Dictionary<string, object> p in priors)
                 {
                     string dateVal = Convert.ToString(p.ContainsKey("created_at") ? p["created_at"] : (p.ContainsKey("study_date") ? p["study_date"] : ""));
-                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : examLabel + " سابق") + (string.IsNullOrEmpty(dateVal) ? "" : " (" + dateVal + ")");
+                    string title = Convert.ToString(p.ContainsKey("study_name") ? p["study_name"] : _examLabel + " سابق") + (string.IsNullOrEmpty(dateVal) ? "" : " (" + dateVal + ")");
                     string summary = Convert.ToString(p.ContainsKey("summary") ? p["summary"] : (p.ContainsKey("report_summary") ? p["report_summary"] : ""));
-                    var card = MakeCardButton(title, summary, () => InsertTextIntoWord("\n[" + title + "]\n" + summary + "\n"), _priorsPanel);
-                    _priorsPanel.Controls.Add(card);
+                    _priors.Add(new PriorItem { title = title, summary = summary });
                 }
             }
-            else
-            {
-                _priorsPanel.Controls.Add(new Label { Text = "لا توجد سجلات سابقة مسجلة.", AutoSize = true, ForeColor = Color.FromArgb(100, 116, 139), Font = new Font("Segoe UI", 8.5f), Padding = new Padding(8) });
-            }
-            SyncCardWidths(_priorsPanel);
         }
 
         void ApplyTemplates(Dictionary<string, object> tpls)
@@ -1826,27 +1549,19 @@ namespace ManzoumaWordHelper
                 if (cList != null)
                     foreach (Dictionary<string, object> item in cList) _centerTemplates.Add(item);
             }
-            RenderTemplates();
         }
 
-        void RenderTemplates()
+        public void InsertTemplateByIndex(string scope, int index)
         {
-            _tplListPanel.Controls.Clear();
-            var list = _rbPersonalTpl.Checked ? _personalTemplates : _centerTemplates;
-            string mod = _cmbModFilter.SelectedIndex > 0 ? Convert.ToString(_cmbModFilter.SelectedItem) : "";
-            foreach (var t in list)
-            {
-                string tMod = Convert.ToString(t.ContainsKey("modality") ? t["modality"] : "");
-                if (!string.IsNullOrEmpty(mod) && !string.Equals(tMod, mod, StringComparison.OrdinalIgnoreCase)) continue;
-                string title = "[" + tMod + "] " + Convert.ToString(t.ContainsKey("title") ? t["title"] : "");
-                string rawHtml = Convert.ToString(t.ContainsKey("template_body") ? t["template_body"] : "");
-                string body = StripHtml(rawHtml);
-                _tplListPanel.Controls.Add(MakeCardButton(title, body, () => InsertHtmlIntoWord(rawHtml, body + "\n"), _tplListPanel));
-            }
-            SyncCardWidths(_tplListPanel);
+            var list = string.Equals(scope, "center", StringComparison.OrdinalIgnoreCase) ? _centerTemplates : _personalTemplates;
+            if (index < 0 || index >= list.Count) return;
+            var t = list[index];
+            string rawHtml = Convert.ToString(t.ContainsKey("template_body") ? t["template_body"] : "");
+            string body = StripHtml(rawHtml);
+            InsertHtmlIntoWord(rawHtml, body + "\n");
         }
 
-        void SaveWordSelectionAsTemplate()
+        public void SaveWordSelectionAsTemplate(string rawTitle, string rawScope)
         {
             try
             {
@@ -1857,15 +1572,14 @@ namespace ManzoumaWordHelper
                     MessageBox.Show("حدد نصاً داخل Word أولاً لحفظه كقالب.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                string title = string.IsNullOrWhiteSpace(_txtNewTplTitle.Text) ? "قالب طبي جديد" : _txtNewTplTitle.Text.Trim();
-                string scope = _rbPersonalTpl.Checked ? "personal" : "center";
+                string title = string.IsNullOrWhiteSpace(rawTitle) ? "قالب طبي جديد" : rawTitle.Trim();
+                string scope = string.Equals(rawScope, "center", StringComparison.OrdinalIgnoreCase) ? "center" : "personal";
                 ApiRequest("POST", "/api/word-addin/studies/" + _cfg.CaseId + "/templates?token=" + Uri.EscapeDataString(_cfg.Token), new
                 {
                     title = title,
                     scope = scope,
                     template_body = sel
                 });
-                _txtNewTplTitle.Clear();
                 LoadContextAsync();
                 MessageBox.Show("تم حفظ القالب بنجاح ✓", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -1895,12 +1609,12 @@ namespace ManzoumaWordHelper
                     sb.AppendLine("• " + Convert.ToString(n.ContainsKey("note_body") ? n["note_body"] : ""));
                 }
             }
-            _rtbRecord.Text = sb.ToString();
+            _patientRecordText = sb.ToString();
         }
 
-        void SavePatientRecordNote()
+        public void SavePatientRecordNote(string rawBody)
         {
-            string body = _txtRecordNote.Text.Trim();
+            string body = (rawBody ?? "").Trim();
             if (string.IsNullOrEmpty(body)) return;
             try
             {
@@ -1909,7 +1623,6 @@ namespace ManzoumaWordHelper
                     note_type = "clinical_note",
                     note_body = body
                 });
-                _txtRecordNote.Clear();
                 LoadContextAsync();
             }
             catch (Exception ex)
@@ -1941,19 +1654,23 @@ namespace ManzoumaWordHelper
             catch { }
         }
 
-        void RenderSnippets()
+        public void InsertSnippetByIndex(int index)
         {
-            _snipListPanel.Controls.Clear();
-            foreach (var s in _snippets)
-            {
-                _snipListPanel.Controls.Add(MakeCardButton(s.code + " — " + s.title, s.text, () => InsertTextIntoWord(s.text + "\n"), _snipListPanel));
-            }
-            SyncCardWidths(_snipListPanel);
+            if (index < 0 || index >= _snippets.Count) return;
+            InsertTextIntoWord((_snippets[index].text ?? "") + "\n");
         }
 
-        void InsertQuickSnippetCode()
+        public void InsertPriorByIndex(int index)
         {
-            string code = _txtQuickCode.Text.Trim();
+            if (index < 0 || index >= _priors.Count) return;
+            var p = _priors[index];
+            InsertTextIntoWord("\n[" + p.title + "]\n" + p.summary + "\n");
+        }
+
+        public void InsertQuickSnippetCode(string rawCode)
+        {
+            string code = (rawCode ?? "").Trim();
+            if (string.IsNullOrEmpty(code)) return;
             if (!code.StartsWith("#")) code = "#" + code;
             var match = _snippets.Find(x => string.Equals(x.code, code, StringComparison.OrdinalIgnoreCase));
             if (match == null)
@@ -1962,10 +1679,9 @@ namespace ManzoumaWordHelper
                 return;
             }
             InsertTextIntoWord(match.text + "\n");
-            _txtQuickCode.Clear();
         }
 
-        void ExpandSnippetsInWord()
+        public void ExpandSnippetsInWord()
         {
             string attachError;
             if (!EnsureWordAttached(out attachError))
@@ -2012,12 +1728,13 @@ namespace ManzoumaWordHelper
             MessageBox.Show("تم توسيع " + replaced + " اختصار داخل المستند.", "MedCore / Manzouma", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        void AddCustomSnippet()
+        public void AddCustomSnippet(string rawCode, string rawTitle, string rawText)
         {
-            string code = _txtCustomCode.Text.Trim();
+            string code = (rawCode ?? "").Trim();
+            if (string.IsNullOrEmpty(code)) return;
             if (!code.StartsWith("#")) code = "#" + code;
-            string title = string.IsNullOrWhiteSpace(_txtCustomTitle.Text) ? code : _txtCustomTitle.Text.Trim();
-            string text = _txtCustomText.Text.Trim();
+            string title = string.IsNullOrWhiteSpace(rawTitle) ? code : rawTitle.Trim();
+            string text = (rawText ?? "").Trim();
             if (code.Length < 2 || string.IsNullOrEmpty(text)) return;
 
             var item = new SnippetItem { code = code, title = title, modality = "Custom", text = text, custom = true };
@@ -2030,10 +1747,7 @@ namespace ManzoumaWordHelper
                 File.WriteAllText(_customSnippetsPath, _json.Serialize(customs), Encoding.UTF8);
             }
             catch { }
-            _txtCustomCode.Text = "#";
-            _txtCustomTitle.Clear();
-            _txtCustomText.Clear();
-            RenderSnippets();
+            PushStateToUi();
         }
 
         List<string> CheckClinicalIssues(string text)
@@ -2041,12 +1755,12 @@ namespace ManzoumaWordHelper
             var issues = new List<string>();
             if (string.IsNullOrWhiteSpace(text) || text.Trim().Length < 25)
                 issues.Add("نص التقرير قصير جداً أو فارغ.");
-            if (string.IsNullOrWhiteSpace(_txtSignature.Text))
+            if (string.IsNullOrWhiteSpace(_signatureText))
                 issues.Add("اسم الطبيب في التوقيع غير مكتوب.");
             return issues;
         }
 
-        void RunClinicalGuard()
+        public void RunClinicalGuard()
         {
             try
             {
@@ -2062,64 +1776,17 @@ namespace ManzoumaWordHelper
             }
         }
 
-        Control MakeCardButton(string title, string body, Action onClick, FlowLayoutPanel owner = null)
-        {
-            int w = owner != null ? Math.Max(220, owner.ClientSize.Width - owner.Padding.Horizontal - 6) : 320;
-            var btn = new Button
-            {
-                Width = w,
-                Height = 62,
-                BackColor = Color.White,
-                ForeColor = Color.FromArgb(15, 23, 42),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.5f),
-                TextAlign = ContentAlignment.TopRight,
-                Padding = new Padding(8, 6, 8, 6),
-                Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 0, 6),
-                UseVisualStyleBackColor = false,
-                Text = title + "\n" + (body.Length > 72 ? body.Substring(0, 72) + "..." : body)
-            };
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240);
-            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(240, 253, 250);
-            btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(204, 251, 241);
-            btn.Click += (s, e) => onClick();
-            return btn;
-        }
-
         void SetStageBadge(string status)
         {
-            string s = (status ?? "").ToLowerInvariant();
-            if (s == "completed" || s == "final")
-            {
-                _lblStageBadge.Text = "معتمد Final ✓";
-                _lblStageBadge.BackColor = Color.FromArgb(209, 250, 229);
-                _lblStageBadge.ForeColor = Color.FromArgb(6, 95, 70);
-            }
-            else if (s == "partial")
-            {
-                _lblStageBadge.Text = "مبدئي Partial";
-                _lblStageBadge.BackColor = Color.FromArgb(254, 243, 199);
-                _lblStageBadge.ForeColor = Color.FromArgb(146, 64, 14);
-            }
-            else
-            {
-                _lblStageBadge.Text = "مسودة Draft";
-                _lblStageBadge.BackColor = Color.FromArgb(224, 242, 254);
-                _lblStageBadge.ForeColor = Color.FromArgb(7, 89, 133);
-            }
+            _stageStatus = (status ?? "draft").ToLowerInvariant();
+            PushStateToUi();
         }
 
         void SetSyncUi(bool ok, string text)
         {
-            if (InvokeRequired)
-            {
-                try { BeginInvoke((Action)(() => SetSyncUi(ok, text))); } catch { }
-                return;
-            }
-            _lblSyncStatus.Text = text;
-            _lblSyncStatus.ForeColor = ok ? Color.FromArgb(153, 246, 228) : Color.FromArgb(254, 202, 202);
+            _syncOk = ok;
+            _syncText = text ?? "";
+            PushStateToUi();
         }
 
         static string StripHtml(string html)
@@ -2260,6 +1927,518 @@ namespace ManzoumaWordHelper
             try { if (_debounceTimer != null) _debounceTimer.Stop(); } catch { }
             try { if (_wordPollTimer != null) _wordPollTimer.Stop(); } catch { }
             try { if (_recoveryTimer != null) _recoveryTimer.Stop(); } catch { }
+        }
+
+        static string BuildEmbeddedUiHtml()
+        {
+            return @"<!DOCTYPE html>
+<html lang=""ar"" dir=""rtl"">
+<head>
+<meta http-equiv=""X-UA-Compatible"" content=""IE=edge"" />
+<meta charset=""utf-8"" />
+<meta name=""viewport"" content=""width=device-width, initial-scale=1"" />
+<title>MedCore / Manzouma</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: #f1f5f9; color: #0f172a;
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-size: 12px; line-height: 1.45;
+    overflow: hidden;
+  }
+  .app-shell { display: table; width: 100%; height: 100%; table-layout: fixed; }
+  .app-top { display: table-row; }
+  .app-body-row { display: table-row; height: 100%; }
+  .app-body-cell { display: table-cell; height: 100%; vertical-align: top; overflow-y: auto; padding: 8px; }
+
+  /* Header */
+  .topbar {
+    background: #0f172a;
+    background: -ms-linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #ffffff;
+    padding: 9px 10px;
+    border-bottom: 1px solid #1e293b;
+  }
+  .topbar-row { display: table; width: 100%; }
+  .topbar-right { display: table-cell; vertical-align: middle; text-align: right; }
+  .topbar-left { display: table-cell; vertical-align: middle; text-align: left; white-space: nowrap; }
+  .brand { font-size: 13px; font-weight: 700; color: #ffffff; letter-spacing: 0.1px; }
+  .brand-sub { font-size: 10px; color: #94a3b8; margin-top: 1px; }
+  .pill-btn {
+    display: inline-block; padding: 3px 8px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 700; cursor: pointer; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.1); color: #e2e8f0; margin-right: 4px;
+    transition: background 0.15s ease;
+  }
+  .pill-btn:hover { background: rgba(255,255,255,0.2); }
+  .pill-btn.pin-on { background: #0d9488; border-color: #14b8a6; color: #ffffff; }
+  .sync-pill {
+    display: inline-block; padding: 3px 8px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 700;
+    background: rgba(20,184,166,0.18); color: #99f6e4; border: 1px solid rgba(45,212,191,0.35);
+  }
+  .sync-pill.err { background: rgba(239,68,68,0.2); color: #fecaca; border-color: rgba(248,113,113,0.45); }
+
+  /* Card */
+  .card {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;
+    padding: 10px; margin-bottom: 8px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.06);
+  }
+  .case-head { display: table; width: 100%; margin-bottom: 4px; }
+  .case-name { display: table-cell; font-size: 14px; font-weight: 700; color: #0f172a; vertical-align: middle; }
+  .case-stage-cell { display: table-cell; text-align: left; vertical-align: middle; white-space: nowrap; }
+  .stage-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  }
+  .stage-draft { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+  .stage-partial { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+  .stage-final { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+  .case-meta { font-size: 11px; color: #64748b; margin-bottom: 8px; word-wrap: break-word; }
+
+  .physio-banner {
+    padding: 6px 8px; border-radius: 7px; font-size: 11px; font-weight: 700; text-align: center;
+    background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; margin-bottom: 8px;
+  }
+  .physio-banner.urgent { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+
+  .sig-row { display: table; width: 100%; margin-bottom: 8px; }
+  .sig-lbl { display: table-cell; width: 46px; font-size: 11px; font-weight: 700; color: #475569; vertical-align: middle; }
+  .sig-inp-cell { display: table-cell; vertical-align: middle; }
+
+  .inp, .sel, .txt {
+    width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 7px;
+    background: #f8fafc; color: #0f172a; font-family: inherit; font-size: 11.5px;
+    outline: none;
+  }
+  .inp:focus, .sel:focus, .txt:focus { border-color: #0d9488; background: #ffffff; }
+  .txt { resize: vertical; min-height: 46px; }
+
+  /* Action Grids */
+  .grid-4, .grid-3, .grid-2 { display: table; width: 100%; table-layout: fixed; border-spacing: 4px 0; margin: 0 -4px 6px -4px; }
+  .g-cell { display: table-cell; vertical-align: middle; }
+
+  .btn {
+    display: block; width: 100%; padding: 7px 6px; border-radius: 7px;
+    font-family: inherit; font-size: 11.5px; font-weight: 700; text-align: center;
+    cursor: pointer; border: 1px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn-draft { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
+  .btn-draft:hover { background: #e2e8f0; }
+  .btn-partial { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+  .btn-partial:hover { background: #fde68a; }
+  .btn-final { background: #0f766e; color: #ffffff; border-color: #0f766e; }
+  .btn-final:hover { background: #0d9488; }
+  .btn-print { background: #1e293b; color: #ffffff; border-color: #1e293b; }
+  .btn-print:hover { background: #334155; }
+  .btn-soft { background: #f8fafc; color: #334155; border-color: #cbd5e1; font-size: 11px; padding: 6px 5px; }
+  .btn-soft:hover { background: #e2e8f0; }
+  .btn-pacs { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; font-size: 11px; padding: 6px 5px; }
+  .btn-pacs:hover { background: #ccfbf1; }
+  .btn-spec { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; font-size: 11px; padding: 6px 5px; }
+  .btn-spec:hover { background: #e0e7ff; }
+
+  .hint { font-size: 10.5px; color: #64748b; text-align: center; margin-top: 2px; }
+
+  /* Tabs */
+  .tabs {
+    display: table; width: 100%; table-layout: fixed;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 9px;
+    padding: 3px; margin-bottom: 8px;
+  }
+  .tab-cell { display: table-cell; padding: 0 2px; }
+  .tab-btn {
+    display: block; width: 100%; padding: 6px 2px; border: 0; border-radius: 6px;
+    background: transparent; color: #475569; font-family: inherit; font-size: 11px; font-weight: 700;
+    cursor: pointer; text-align: center;
+  }
+  .tab-btn:hover { background: #f1f5f9; color: #0f172a; }
+  .tab-btn.active { background: #0f766e; color: #ffffff; }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Scope Switch & Pills */
+  .scope-row { display: table; width: 100%; margin-bottom: 6px; }
+  .scope-btn {
+    display: table-cell; width: 50%; padding: 5px; text-align: center; font-size: 11px; font-weight: 700;
+    background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; cursor: pointer;
+  }
+  .scope-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+
+  /* List Cards */
+  .item-card {
+    display: block; width: 100%; text-align: right;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 8px 10px; margin-bottom: 6px; cursor: pointer;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.03);
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .item-card:hover { background: #f0fdfa; border-color: #5eead4; }
+  .item-title { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
+  .item-code {
+    display: inline-block; padding: 1px 6px; border-radius: 4px;
+    background: #e0f2fe; color: #0369a1; font-family: Consolas, monospace; font-size: 10.5px;
+    margin-left: 5px; direction: ltr;
+  }
+  .item-mod {
+    display: inline-block; padding: 1px 5px; border-radius: 4px;
+    background: #f1f5f9; color: #475569; font-size: 10px; margin-left: 4px;
+  }
+  .item-body { font-size: 10.5px; color: #64748b; word-wrap: break-word; }
+  .empty-box { text-align: center; color: #94a3b8; font-size: 11px; padding: 14px 8px; }
+
+  .record-pre {
+    white-space: pre-wrap; word-wrap: break-word; font-family: inherit; font-size: 11.5px;
+    color: #1e293b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 9px; margin: 0 0 8px 0; min-height: 110px; max-height: 240px; overflow-y: auto;
+  }
+  .mb6 { margin-bottom: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class=""app-shell"">
+  <div class=""app-top"">
+    <div class=""topbar"">
+      <div class=""topbar-row"">
+        <div class=""topbar-right"">
+          <div class=""brand"" id=""brandTitle"">⚡ المساعد الطبي الذكي</div>
+          <div class=""brand-sub"" id=""diagTag"">MedCore / Manzouma</div>
+        </div>
+        <div class=""topbar-left"">
+          <span class=""sync-pill"" id=""syncPill"">جاري التحميل...</span>
+          <button type=""button"" class=""pill-btn pin-on"" id=""pinBtn"" onclick=""onTogglePin()"" title=""تثبيت النافذة فوق Word"">📌 مثبت</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class=""app-body-row"">
+    <div class=""app-body-cell"">
+      <!-- Case Card -->
+      <div class=""card"">
+        <div class=""case-head"">
+          <div class=""case-name"" id=""patientName"">جاري تحميل بيانات الحالة...</div>
+          <div class=""case-stage-cell""><span class=""stage-badge stage-draft"" id=""stageBadge"">قيد التحميل</span></div>
+        </div>
+        <div class=""case-meta"" id=""metaText"">—</div>
+        <div class=""physio-banner hidden"" id=""physioBanner""></div>
+
+        <div class=""sig-row"">
+          <div class=""sig-lbl"">التوقيع:</div>
+          <div class=""sig-inp-cell"">
+            <input type=""text"" class=""inp"" id=""sigInput"" placeholder=""اسم الطبيب الموقّع..."" oninput=""onSigChange()"" onchange=""onSigChange()"" />
+          </div>
+        </div>
+
+        <div class=""grid-4"">
+          <div class=""g-cell""><button type=""button"" class=""btn btn-draft"" onclick=""callExt('SyncReport','draft')"">Draft</button></div>
+          <div class=""g-cell""><button type=""button"" class=""btn btn-partial"" onclick=""callExt('SyncReport','partial')"">Partial</button></div>
+          <div class=""g-cell""><button type=""button"" class=""btn btn-final"" id=""btnFinal"" onclick=""callExt('FinalizeReport')"">اعتماد ✓</button></div>
+          <div class=""g-cell""><button type=""button"" class=""btn btn-print"" onclick=""callExt('PrintFinalReport')"">Print 🖨</button></div>
+        </div>
+
+        <div class=""grid-3"">
+          <div class=""g-cell""><button type=""button"" class=""btn btn-soft"" onclick=""callExt('RunClinicalGuard')"">🛡 فحص الجودة</button></div>
+          <div class=""g-cell"" id=""midSlotCell"">
+            <button type=""button"" class=""btn btn-pacs hidden"" id=""btnPacs"" onclick=""callExt('OpenPacs')"">🩻 صور PACS</button>
+            <button type=""button"" class=""btn btn-spec hidden"" id=""btnSpecialty"" onclick=""callExt('RunSpecialtyAction')""></button>
+          </div>
+          <div class=""g-cell""><button type=""button"" class=""btn btn-soft"" onclick=""callExt('RefreshContext')"">↻ تحديث</button></div>
+        </div>
+
+        <div class=""hint"">يتم الحفظ والمزامنة تلقائياً عند الضغط على Ctrl+S داخل Word</div>
+      </div>
+
+      <!-- Tabs -->
+      <div class=""tabs"">
+        <div class=""tab-cell""><button type=""button"" class=""tab-btn active"" id=""tabBtn_templates"" onclick=""switchTab('templates')"">القوالب (<span id=""cntTpl"">0</span>)</button></div>
+        <div class=""tab-cell""><button type=""button"" class=""tab-btn"" id=""tabBtn_snippets"" onclick=""switchTab('snippets')"">الاختصارات #</button></div>
+        <div class=""tab-cell""><button type=""button"" class=""tab-btn"" id=""tabBtn_priors"" onclick=""switchTab('priors')""><span id=""lblPriorTab"">السابقة</span> (<span id=""cntPriors"">0</span>)</button></div>
+        <div class=""tab-cell""><button type=""button"" class=""tab-btn"" id=""tabBtn_record"" onclick=""switchTab('record')"">الملف الدائم</button></div>
+      </div>
+
+      <!-- Panel: Templates -->
+      <div class=""tab-panel active"" id=""panel_templates"">
+        <div class=""card"">
+          <div class=""scope-row"">
+            <div class=""scope-btn active"" id=""scopePersonal"" onclick=""setScope('personal')"">قوالبي (<span id=""cntPersonal"">0</span>)</div>
+            <div class=""scope-btn"" id=""scopeCenter"" onclick=""setScope('center')"">المركز (<span id=""cntCenter"">0</span>)</div>
+          </div>
+          <div class=""mb6"">
+            <select class=""sel"" id=""modFilter"" onchange=""renderTemplates()"">
+              <option value="""">كل التخصصات</option>
+              <option value=""CT"">CT</option>
+              <option value=""MRI"">MRI</option>
+              <option value=""US"">US</option>
+              <option value=""X-Ray"">X-Ray</option>
+            </select>
+          </div>
+          <div class=""grid-2"">
+            <div class=""g-cell"" style=""width:62%;""><input type=""text"" class=""inp"" id=""newTplTitle"" placeholder=""عنوان القالب الجديد..."" /></div>
+            <div class=""g-cell"" style=""width:38%;""><button type=""button"" class=""btn btn-final"" onclick=""onSaveTemplate()"">＋ حفظ المحدد</button></div>
+          </div>
+        </div>
+        <div id=""tplList""></div>
+      </div>
+
+      <!-- Panel: Snippets -->
+      <div class=""tab-panel"" id=""panel_snippets"">
+        <div class=""card"">
+          <div class=""grid-3"">
+            <div class=""g-cell"" style=""width:40%;""><input type=""text"" class=""inp"" id=""quickCode"" dir=""ltr"" placeholder=""#nl"" onkeydown=""if(event.keyCode===13)onInsertQuickCode()"" /></div>
+            <div class=""g-cell"" style=""width:25%;""><button type=""button"" class=""btn btn-final"" onclick=""onInsertQuickCode()"">إدراج</button></div>
+            <div class=""g-cell"" style=""width:35%;""><button type=""button"" class=""btn btn-print"" onclick=""callExt('ExpandSnippetsInWord')"">توسيع الكل</button></div>
+          </div>
+        </div>
+        <div id=""snipList""></div>
+        <div class=""card"">
+          <div style=""font-size:11px;font-weight:700;color:#334155;margin-bottom:6px;"">＋ إضافة اختصار خاص جديد</div>
+          <div class=""grid-2"">
+            <div class=""g-cell"" style=""width:32%;""><input type=""text"" class=""inp"" id=""custCode"" dir=""ltr"" value=""#"" placeholder=""#code"" /></div>
+            <div class=""g-cell"" style=""width:68%;""><input type=""text"" class=""inp"" id=""custTitle"" placeholder=""اسم الاختصار..."" /></div>
+          </div>
+          <div class=""mb6""><textarea class=""txt"" id=""custText"" placeholder=""النص الطبي الذي سيتم إدراجه...""></textarea></div>
+          <button type=""button"" class=""btn btn-print"" onclick=""onAddCustomSnippet()"">حفظ الاختصار</button>
+        </div>
+      </div>
+
+      <!-- Panel: Priors -->
+      <div class=""tab-panel"" id=""panel_priors"">
+        <div id=""priorsList""></div>
+      </div>
+
+      <!-- Panel: Patient Record -->
+      <div class=""tab-panel"" id=""panel_record"">
+        <div class=""card"">
+          <pre class=""record-pre"" id=""recordBox"">جاري تحميل بطاقة المريض...</pre>
+          <div class=""mb6""><textarea class=""txt"" id=""recordNote"" placeholder=""أضف ملاحظة طبية للملف الدائم...""></textarea></div>
+          <button type=""button"" class=""btn btn-final"" onclick=""onSaveRecordNote()"">حفظ ملاحظة بالملف الدائم</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var APP = {
+  state: null,
+  activeTab: 'templates',
+  tplScope: 'personal'
+};
+
+function esc(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/""/g, '&quot;');
+}
+
+function callExt(fn, a, b, c) {
+  try {
+    if (!window.external || !window.external[fn]) return;
+    if (arguments.length === 1) window.external[fn]();
+    else if (arguments.length === 2) window.external[fn](a);
+    else if (arguments.length === 3) window.external[fn](a, b);
+    else window.external[fn](a, b, c);
+  } catch (e) {}
+}
+
+function switchTab(name) {
+  APP.activeTab = name;
+  var names = ['templates', 'snippets', 'priors', 'record'];
+  for (var i = 0; i < names.length; i++) {
+    var n = names[i];
+    var btn = document.getElementById('tabBtn_' + n);
+    var pnl = document.getElementById('panel_' + n);
+    if (btn) btn.className = 'tab-btn' + (n === name ? ' active' : '');
+    if (pnl) pnl.className = 'tab-panel' + (n === name ? ' active' : '');
+  }
+}
+
+function setScope(sc) {
+  APP.tplScope = sc;
+  document.getElementById('scopePersonal').className = 'scope-btn' + (sc === 'personal' ? ' active' : '');
+  document.getElementById('scopeCenter').className = 'scope-btn' + (sc === 'center' ? ' active' : '');
+  renderTemplates();
+}
+
+function onTogglePin() { callExt('ToggleTopMost'); }
+function onSigChange() { callExt('SetSignature', document.getElementById('sigInput').value || ''); }
+
+function onSaveTemplate() {
+  var inp = document.getElementById('newTplTitle');
+  callExt('SaveSelectionAsTemplate', inp.value || '', APP.tplScope);
+  inp.value = '';
+}
+
+function onInsertQuickCode() {
+  var inp = document.getElementById('quickCode');
+  var val = (inp.value || '').replace(/^\s+|\s+$/g, '');
+  if (!val) return;
+  callExt('InsertQuickSnippetCode', val);
+  inp.value = '';
+}
+
+function onAddCustomSnippet() {
+  var c = document.getElementById('custCode');
+  var t = document.getElementById('custTitle');
+  var b = document.getElementById('custText');
+  callExt('AddCustomSnippet', c.value || '', t.value || '', b.value || '');
+  c.value = '#'; t.value = ''; b.value = '';
+}
+
+function onSaveRecordNote() {
+  var inp = document.getElementById('recordNote');
+  var val = (inp.value || '').replace(/^\s+|\s+$/g, '');
+  if (!val) return;
+  callExt('SavePatientNote', val);
+  inp.value = '';
+}
+
+function renderTemplates() {
+  var st = APP.state;
+  if (!st) return;
+  var list = APP.tplScope === 'center' ? (st.centerTemplates || []) : (st.personalTemplates || []);
+  var mod = (document.getElementById('modFilter').value || '').toUpperCase();
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i];
+    if (mod && String(item.modality || '').toUpperCase() !== mod) continue;
+    html += '<button type=""button"" class=""item-card"" onclick=""callExt(\'InsertTemplate\',\'' + APP.tplScope + '\',' + item.index + ')"">' +
+      '<div class=""item-title"">' + (item.modality ? '<span class=""item-mod"">' + esc(item.modality) + '</span>' : '') + esc(item.title) + '</div>' +
+      '<div class=""item-body"">' + esc(item.preview) + '</div>' +
+      '</button>';
+  }
+  if (!html) html = '<div class=""empty-box"">لا توجد قوالب مطابقة حالياً. حدد نصاً في Word واضغط ""حفظ المحدد"".</div>';
+  document.getElementById('tplList').innerHTML = html;
+}
+
+function renderSnippets() {
+  var st = APP.state;
+  if (!st) return;
+  var list = st.snippets || [];
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i];
+    var preview = s.text && s.text.length > 95 ? s.text.substring(0, 95) + '...' : (s.text || '');
+    html += '<button type=""button"" class=""item-card"" onclick=""callExt(\'InsertSnippetByIndex\',' + s.index + ')"">' +
+      '<div class=""item-title""><span class=""item-code"">' + esc(s.code) + '</span>' + esc(s.title) + '</div>' +
+      '<div class=""item-body"">' + esc(preview) + '</div>' +
+      '</button>';
+  }
+  if (!html) html = '<div class=""empty-box"">لا توجد اختصارات متاحة.</div>';
+  document.getElementById('snipList').innerHTML = html;
+}
+
+function renderPriors() {
+  var st = APP.state;
+  if (!st) return;
+  var list = st.priors || [];
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i];
+    var preview = p.summary && p.summary.length > 110 ? p.summary.substring(0, 110) + '...' : (p.summary || '');
+    html += '<button type=""button"" class=""item-card"" onclick=""callExt(\'InsertPriorByIndex\',' + p.index + ')"">' +
+      '<div class=""item-title"">' + esc(p.title) + '</div>' +
+      '<div class=""item-body"">' + esc(preview || 'اضغط لإدراج ملخص السجل في التقرير') + '</div>' +
+      '</button>';
+  }
+  if (!html) html = '<div class=""empty-box"">لا توجد سجلات سابقة مسجلة لهذا المريض.</div>';
+  document.getElementById('priorsList').innerHTML = html;
+}
+
+function renderApp(jsonStr) {
+  try {
+    var st = JSON.parse(jsonStr);
+    APP.state = st;
+    document.getElementById('brandTitle').innerText = '⚡ ' + (st.uiTitle || 'المساعد الطبي الذكي');
+    document.getElementById('diagTag').innerText = 'MedCore · ' + (st.diagTag || '');
+
+    var syncPill = document.getElementById('syncPill');
+    syncPill.innerText = st.syncText || '';
+    syncPill.className = 'sync-pill' + (st.syncOk ? '' : ' err');
+
+    var pinBtn = document.getElementById('pinBtn');
+    pinBtn.className = 'pill-btn' + (st.topMost ? ' pin-on' : '');
+    pinBtn.innerText = st.topMost ? '📌 مثبت' : '📌 حر';
+
+    document.getElementById('patientName').innerText = st.patientName || '—';
+    document.getElementById('metaText').innerText = st.metaText || '—';
+
+    var stg = String(st.stageStatus || 'draft').toLowerCase();
+    var badge = document.getElementById('stageBadge');
+    if (stg === 'completed' || stg === 'final') {
+      badge.innerText = 'معتمد Final ✓';
+      badge.className = 'stage-badge stage-final';
+    } else if (stg === 'partial') {
+      badge.innerText = 'مبدئي Partial';
+      badge.className = 'stage-badge stage-partial';
+    } else {
+      badge.innerText = 'مسودة Draft';
+      badge.className = 'stage-badge stage-draft';
+    }
+
+    var sigInp = document.getElementById('sigInput');
+    if (document.activeElement !== sigInp && st.signature !== undefined) {
+      sigInp.value = st.signature || '';
+    }
+
+    document.getElementById('btnFinal').innerText = st.approveBtn || 'اعتماد ✓';
+    document.getElementById('lblPriorTab').innerText = st.priorLabel || 'السابقة';
+
+    var pb = document.getElementById('physioBanner');
+    if (st.physioBannerText) {
+      pb.innerText = st.physioBannerText;
+      pb.className = 'physio-banner' + (st.physioBannerUrgent ? ' urgent' : '');
+    } else {
+      pb.className = 'physio-banner hidden';
+    }
+
+    var pacsBtn = document.getElementById('btnPacs');
+    var specBtn = document.getElementById('btnSpecialty');
+    var midCell = document.getElementById('midSlotCell');
+    if (st.pacsEnabled) {
+      pacsBtn.className = 'btn btn-pacs';
+      specBtn.className = 'btn btn-spec hidden';
+      midCell.className = 'g-cell';
+    } else if (st.specialtyActionLabel) {
+      pacsBtn.className = 'btn btn-pacs hidden';
+      specBtn.innerText = st.specialtyActionLabel;
+      specBtn.className = 'btn btn-spec';
+      midCell.className = 'g-cell';
+    } else {
+      pacsBtn.className = 'btn btn-pacs hidden';
+      specBtn.className = 'btn btn-spec hidden';
+      midCell.className = 'g-cell hidden';
+    }
+
+    var pCount = (st.personalTemplates || []).length;
+    var cCount = (st.centerTemplates || []).length;
+    document.getElementById('cntPersonal').innerText = String(pCount);
+    document.getElementById('cntCenter').innerText = String(cCount);
+    document.getElementById('cntTpl').innerText = String(pCount + cCount);
+    document.getElementById('cntPriors').innerText = String((st.priors || []).length);
+    document.getElementById('recordBox').innerText = st.patientRecordText || 'لا توجد ملاحظات مسجلة في الملف الدائم.';
+
+    renderTemplates();
+    renderSnippets();
+    renderPriors();
+  } catch (e) {}
+}
+
+window.onload = function() {
+  try {
+    if (window.external && window.external.GetInitialStateJson) {
+      renderApp(window.external.GetInitialStateJson());
+    }
+  } catch (e) {}
+};
+</script>
+</body>
+</html>";
         }
     }
 }
