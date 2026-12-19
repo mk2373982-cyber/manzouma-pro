@@ -1,7 +1,7 @@
 (function initDoctorWorklistModule(global) {
   'use strict';
 
-  function createDoctorWorklistController({ els, state, selectStudy, loadStudies }) {
+  function createDoctorWorklistController({ els, state, selectStudy, openReportPreview, loadStudies }) {
     const RIS = global.RIS;
 
     function renderWorklist() {
@@ -22,7 +22,14 @@
           if (effProv && Number(effProv) !== myId) return false;
           if (toggles.strict_provider_privacy && Number(effProv) !== myId) return false;
         }
-        if (state.docModalityFilter && s.modality !== state.docModalityFilter) return false;
+        if (state.docModalityFilter) {
+          if (state.docModalityFilter === 'Doppler') {
+            const isDoppler = s.modality === 'Doppler' || /(doppler|دوبلر)/i.test(String(s.study_name || ''));
+            if (!isDoppler) return false;
+          } else if (s.modality !== state.docModalityFilter) {
+            return false;
+          }
+        }
         if (state.docStatusFilter === 'pending' && s.status === 'completed') return false;
         if (state.docStatusFilter === 'ready_for_review' && s.status !== 'in_review' && s.status !== 'ready_for_review') return false;
         if (state.docStatusFilter === 'completed' && s.status !== 'completed') return false;
@@ -120,36 +127,74 @@
         }
 
         return `
-          <button
-            type="button"
+          <div
+            role="button"
+            tabindex="0"
             data-study-id="${s.id}"
-            class="worklist-item w-full text-right p-3.5 transition-colors block ${rowBg}"
+            class="worklist-item worklist-row w-full text-right px-4 py-3 transition-colors cursor-pointer ${rowBg}"
           >
-            <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="font-bold text-sm text-white truncate">${RIS.escapeHtml(s.full_name)}</span>
-              <span class="text-[11px] font-mono font-bold text-teal-300 shrink-0">${RIS.escapeHtml(s.modality)}</span>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <div class="text-xs text-slate-300 truncate">${RIS.escapeHtml(s.study_name)}</div>
-              <div class="flex items-center gap-1 shrink-0">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-bold text-sm text-white truncate">${RIS.escapeHtml(s.full_name)}</span>
+                <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-teal-500/15 border border-teal-400/40 text-teal-300 shrink-0">${RIS.escapeHtml(s.modality)}</span>
+                <span class="text-xs text-slate-300 truncate">${RIS.escapeHtml(s.study_name)}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${typeof RIS.renderWaitTimeBadge === 'function' ? RIS.renderWaitTimeBadge(s, { dark: true }) : ''}
                 ${showDayChip ? `<span class="text-[10px] font-mono text-slate-400 bg-slate-900/80 border border-slate-700/70 px-1.5 py-0.5 rounded shrink-0" dir="ltr">${RIS.escapeHtml(studyDay)}</span>` : ''}
+                <span class="text-xs font-bold ${statusColor} shrink-0">${RIS.escapeHtml(statusLabel)}</span>
+                <button
+                  type="button"
+                  data-preview-study="${s.id}"
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-teal-700 border border-slate-600/80 hover:border-teal-500 text-slate-100 text-[11px] font-bold transition-colors whitespace-nowrap"
+                  title="معاينة ورقة التقرير"
+                >
+                  📄 معاينة التقرير
+                </button>
               </div>
             </div>
             ${visitChipsHtml}
-            <div class="flex items-center justify-between gap-2 mt-2 text-[11px]">
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-1 text-[11px]">
               <span class="font-mono text-slate-400 truncate"><span class="text-teal-300 font-extrabold">ID ${RIS.escapeHtml(s.patient_code)}</span> · ${RIS.escapeHtml(s.accession_number)} · <span class="${imgCount > 0 ? 'text-cyan-300 font-semibold' : 'text-slate-500'}">${imgCount} ${pacsAllowedForRow ? 'صور' : 'مرفق'}</span>${isPacsReady ? ' · <span class="text-emerald-300 font-extrabold">PACS ✓</span>' : (pacsAllowedForRow && (s.pacs_status === 'mwl_pushed' || s.worklist_sync_status === 'synced') ? ' · <span class="text-sky-300 font-bold">WL Sent</span>' : '')}${totalExams > 1 ? ` · <span class="text-teal-300 font-semibold">${totalExams} ${RIS.escapeHtml(vocab.servicePlural)}</span>` : ''}</span>
-              <span class="font-bold ${statusColor} shrink-0">${RIS.escapeHtml(statusLabel)}</span>
             </div>
-          </button>
+          </div>
         `;
       }).join('');
     }
 
+    function syncModalityButtonStyles() {
+      document.querySelectorAll('#docModFilterGroup .doc-mod-btn').forEach((b) => {
+        const active = (b.dataset.docMod || '') === (state.docModalityFilter || '');
+        b.classList.toggle('bg-teal-600', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('font-bold', active);
+        b.classList.toggle('text-slate-400', !active);
+        b.classList.toggle('hover:text-white', !active);
+        b.classList.toggle('font-medium', !active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+
     function bindEvents() {
       els.worklistContainer?.addEventListener('click', (e) => {
-        const item = e.target.closest('button[data-study-id]');
+        const previewBtn = e.target.closest('button[data-preview-study]');
+        if (previewBtn) {
+          e.stopPropagation();
+          const targetId = previewBtn.dataset.previewStudy;
+          selectStudy(targetId);
+          if (typeof openReportPreview === 'function') openReportPreview();
+          return;
+        }
+        const item = e.target.closest('[data-study-id]');
         if (!item) return;
+        selectStudy(item.dataset.studyId);
+      });
+
+      els.worklistContainer?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const item = e.target.closest('[data-study-id]');
+        if (!item || e.target.closest('button')) return;
+        e.preventDefault();
         selectStudy(item.dataset.studyId);
       });
 
@@ -165,15 +210,10 @@
         });
       }
 
-      document.querySelectorAll('.doc-mod-btn').forEach((btn) => {
+      document.querySelectorAll('#docModFilterGroup .doc-mod-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.docModalityFilter = btn.dataset.docMod;
-          document.querySelectorAll('.doc-mod-btn').forEach((b) => {
-            const active = b.dataset.docMod === state.docModalityFilter;
-            b.className = active
-              ? 'doc-mod-btn py-1 text-[11px] font-bold rounded-lg bg-teal-600 text-white'
-              : 'doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white';
-          });
+          state.docModalityFilter = btn.dataset.docMod || '';
+          syncModalityButtonStyles();
           renderWorklist();
           loadStudies(true);
         });

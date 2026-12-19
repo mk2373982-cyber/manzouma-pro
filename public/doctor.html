@@ -69,103 +69,10 @@
     </div>
   </header>
 
-  <!-- Full-width 2-column workstation: fixed 260px case sidebar (right) + editor workspace -->
-  <main class="doc-shell">
+  <!-- Full-width 2-column workstation: full-width worklist + action workspace (right) + fixed images/history panel (left) -->
+  <main class="doc-shell is-panel-open" id="docWorkspaceBody">
 
-    <!-- Fixed Right Sidebar: pending / approved cases -->
-    <aside class="doc-sidebar" aria-label="قائمة الحالات">
-        <div class="p-3.5 border-b border-slate-800/90 space-y-2.5 bg-[#08111F]">
-          <div class="flex items-center justify-between">
-            <h2 class="font-display text-sm font-bold text-white">قائمة الحالات الواردة</h2>
-            <span class="text-xs font-mono text-teal-300 tabular-nums" id="worklistCount">0 حالة</span>
-          </div>
-
-          <!-- Unified Instant Search & Case ID Open Bar (Case ID · Phone · Name · Accession) -->
-          <form id="docCaseLookupForm" class="relative flex items-center gap-1.5">
-            <input
-              type="search"
-              id="docCaseLookupInput"
-              autocomplete="off"
-              placeholder="بحث شامل: رقم الملف (1001) أو الهاتف أو الاسم..."
-              class="flex-1 min-w-0 border border-teal-500/45 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900/95 text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none"
-            >
-            <button type="submit" id="docCaseLookupBtn" class="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-teal-600 hover:bg-teal-500 text-white transition-colors whitespace-nowrap shrink-0">
-              فتح
-            </button>
-            <div id="docCaseLookupResults" class="hidden absolute left-0 right-0 top-full mt-1 bg-[#0E1E36] border border-slate-700 rounded-xl shadow-2xl max-h-64 overflow-y-auto z-30 divide-y divide-slate-800 ris-scroll"></div>
-          </form>
-
-          <!-- Date Filter Toolbar (Today default · Yesterday · Last 7 Days · Custom Date · All) -->
-          <div class="space-y-1.5" role="group" aria-label="فلتر الأيام والتاريخ">
-            <div id="docDateFilterGroup" class="grid grid-cols-4 gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
-              <button type="button" data-doc-date="today" aria-pressed="true" class="doc-date-btn py-1 px-1.5 text-[11px] font-bold rounded-lg bg-teal-600 text-white shadow-sm transition-colors">اليوم</button>
-              <button type="button" data-doc-date="yesterday" aria-pressed="false" class="doc-date-btn py-1 px-1.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors">أمس</button>
-              <button type="button" data-doc-date="last_7_days" aria-pressed="false" class="doc-date-btn py-1 px-1.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors">آخر 7 أيام</button>
-              <button type="button" data-doc-date="all" aria-pressed="false" class="doc-date-btn py-1 px-1.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors" title="عرض كل التواريخ للبحث الشامل">الكل</button>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <input
-                type="date"
-                id="docCustomDateInput"
-                dir="ltr"
-                aria-label="تاريخ محدد"
-                title="اختر يوماً محدداً من التقويم"
-                class="flex-1 min-w-0 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono bg-slate-900 text-slate-200 focus:border-teal-400 focus:outline-none"
-              >
-              <span id="docActiveDateBadge" class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-[10.5px] font-bold text-teal-300 whitespace-nowrap shrink-0">اليوم</span>
-            </div>
-          </div>
-
-          <div id="docModFilterGroup" class="grid grid-cols-5 gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
-            <button type="button" data-doc-mod="" class="doc-mod-btn py-1 text-[11px] font-bold rounded-lg bg-teal-600 text-white">الكل</button>
-            <button type="button" data-doc-mod="X-Ray" class="doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">X-Ray</button>
-            <button type="button" data-doc-mod="CT" class="doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">CT</button>
-            <button type="button" data-doc-mod="MRI" class="doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">MRI</button>
-            <button type="button" data-doc-mod="US" class="doc-mod-btn py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">US</button>
-            <button type="button" data-doc-mod="LAB" class="doc-mod-btn hidden py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">LAB</button>
-            <button type="button" data-doc-mod="CLINIC" class="doc-mod-btn hidden py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">CLINIC</button>
-            <button type="button" data-doc-mod="PHYSIO" class="doc-mod-btn hidden py-1 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white">PHYSIO</button>
-          </div>
-
-          <div>
-            <select id="docStatusFilter" aria-label="حالة التقرير" class="w-full border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900 text-slate-200 focus:border-teal-500 focus:outline-none">
-              <option value="pending">قيد الانتظار (بانتظار التقرير)</option>
-              <option value="ready_for_review">المرسلة والجاهزة للمراجعة</option>
-              <option value="completed">معتمد (المكتملة فقط)</option>
-              <option value="all">الكل (جميع الحالات)</option>
-            </select>
-          </div>
-
-          <div id="docProviderPrivacyBanner" class="hidden px-2.5 py-1.5 rounded-lg bg-teal-950/80 border border-teal-700/60 text-[11px] font-bold text-teal-200">
-            🔒 قائمة حالاتك الخاصة فقط
-          </div>
-
-          <div id="docAdminProviderFilterWrap" class="hidden">
-            <select id="docAdminProviderFilter" aria-label="فلترة حسب الطبيب أو الأخصائي المنفذ" class="w-full border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900 text-teal-200 font-semibold focus:border-teal-500 focus:outline-none">
-              <option value="">كل الأطباء والأخصائيين المنفذين</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="worklistContainer" class="flex-1 overflow-y-auto divide-y divide-slate-800/80 ris-scroll">
-          <div class="p-6 text-center text-xs text-slate-400">جاري تحميل الحالات...</div>
-        </div>
-
-        <!-- Developer Promo & Support Banner -->
-        <div class="mk-promo-wrap" role="complementary" aria-label="مصمم المنظومة والدعم الفني">
-          <div class="mk-promo">
-            <span class="mk-promo-icon" aria-hidden="true">&lt;/&gt;</span>
-            <span class="mk-promo-text">
-              <span class="mk-promo-eyebrow">مصمم المنظومة • <bdi>MK Media</bdi></span>
-              <strong class="mk-promo-title">خدمات رقمية متكاملة</strong>
-              <span class="mk-promo-sub">تصميم، برمجة أنظمة، وحلول ذكية...</span>
-            </span>
-            <a class="mk-promo-btn" href="https://wajha-mk2373982.pages.dev/" target="_blank" rel="noopener noreferrer" title="صفحة البورتفوليو والدعم الفني — MK Media">تصفح الآن <svg class="mk-promo-btn-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
-          </div>
-        </div>
-    </aside>
-
-    <!-- Editor Workspace -->
+    <!-- Main Column (Right): Case Strip + Full-Width Worklist + Hidden-by-Default Report Preview Drawer -->
     <section class="doc-workspace doc-surface">
 
       <!-- Real-Time Incoming Review Alert Banner -->
@@ -201,6 +108,9 @@
             <span class="doc-text-primary font-semibold truncate" id="hdrStudyName"></span>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs min-w-0 max-w-full" id="hdrQuickActions">
+            <button type="button" id="toggleReportPreviewBtn" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition-colors whitespace-nowrap" title="إظهار أو إخفاء معاينة ورقة التقرير">
+              <span>📄 معاينة التقرير</span>
+            </button>
             <button type="button" id="writeReportWordBtn" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0f3b68] hover:bg-[#154e87] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition-colors whitespace-nowrap" title="فتح التقرير بالترويسة مباشرة في Microsoft Word مع النافذة المرافقة الذكية (manzouma://)">
               <span class="font-mono text-[11px] bg-white/15 px-1.5 py-0.5 rounded">W⚡</span>
               <span>الفتح والكتابة في Word</span>
@@ -516,11 +426,10 @@
               <span>إرفاق صور / PDF (<span id="editorAttachCountBadge" class="font-mono">0</span>)</span>
             </button>
             <button type="button" id="toggleSidePanelBtn" class="word-toolbar-btn text-[11px] shrink-0 whitespace-nowrap" title="إظهار/إخفاء لوحة صور الفحص والمرفقات">معرض المرفقات (<span id="sidePanelCountBadge" class="font-mono">0</span>)</button>
-            <button type="button" id="togglePaperZoomBtn" class="word-toolbar-btn text-[11px] font-mono shrink-0" title="تبديل عرض الورقة بين ملاءمة الشاشة والحجم الكامل">ملاءمة A4</button>
           </div>
         </div>
         <div id="wordOnlyNoticeBar" class="mt-1.5 pt-1.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-          <span>📄 المنطقة التالية تعرض التقرير المحفوظ من <strong>Microsoft Word</strong> للقراءة فقط. التعديل والاعتماد يتمّان بالكامل داخل Word.</span>
+          <span>📄 التعديل والاعتماد يتمّان بالكامل داخل <strong>Microsoft Word</strong>. اضغط <strong>«معاينة التقرير»</strong> لعرض ورقة التقرير في أي وقت.</span>
         </div>
       </div>
 
@@ -535,7 +444,119 @@
         </div>
       </div>
 
-      <div id="pageOverflowBanner" class="hidden px-3.5 py-2 bg-red-50 border-b border-red-200 text-red-900 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0" role="alert">
+      <!-- Full-Width Primary Worklist (right edge up to left images/prior panel) -->
+      <aside class="doc-sidebar doc-worklist-main" aria-label="قائمة الحالات">
+        <div class="p-3.5 border-b border-slate-800/90 space-y-2.5 bg-[#08111F] shrink-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <h2 class="font-display text-sm font-bold text-white">قائمة الحالات الواردة</h2>
+              <span class="text-xs font-mono text-teal-300 tabular-nums px-2 py-0.5 rounded-full bg-teal-950/80 border border-teal-700/50" id="worklistCount">0 حالة</span>
+            </div>
+            <div id="docProviderPrivacyBanner" class="hidden px-2.5 py-1 rounded-lg bg-teal-950/80 border border-teal-700/60 text-[11px] font-bold text-teal-200">
+              🔒 قائمة حالاتك الخاصة فقط
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Unified Instant Search & Case ID Open Bar -->
+            <form id="docCaseLookupForm" class="relative flex items-center gap-1.5 flex-1 min-w-[240px]">
+              <input
+                type="search"
+                id="docCaseLookupInput"
+                autocomplete="off"
+                placeholder="بحث شامل: رقم الملف (1001) أو الهاتف أو الاسم..."
+                class="flex-1 min-w-0 border border-teal-500/45 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900/95 text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none"
+              >
+              <button type="submit" id="docCaseLookupBtn" class="px-3 py-1.5 text-[11px] font-bold rounded-lg bg-teal-600 hover:bg-teal-500 text-white transition-colors whitespace-nowrap shrink-0">
+                فتح
+              </button>
+              <div id="docCaseLookupResults" class="hidden absolute left-0 right-0 top-full mt-1 bg-[#0E1E36] border border-slate-700 rounded-xl shadow-2xl max-h-64 overflow-y-auto z-30 divide-y divide-slate-800 ris-scroll"></div>
+            </form>
+
+            <!-- Status Filter -->
+            <select id="docStatusFilter" aria-label="حالة التقرير" class="w-full sm:w-56 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900 text-slate-200 focus:border-teal-500 focus:outline-none shrink-0">
+              <option value="pending">قيد الانتظار (بانتظار التقرير)</option>
+              <option value="ready_for_review">المرسلة والجاهزة للمراجعة</option>
+              <option value="completed">معتمد (المكتملة فقط)</option>
+              <option value="all">الكل (جميع الحالات)</option>
+            </select>
+
+            <!-- Admin Provider Filter -->
+            <div id="docAdminProviderFilterWrap" class="hidden w-full sm:w-56 shrink-0">
+              <select id="docAdminProviderFilter" aria-label="فلترة حسب الطبيب أو الأخصائي المنفذ" class="w-full border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs bg-slate-900 text-teal-200 font-semibold focus:border-teal-500 focus:outline-none">
+                <option value="">كل الأطباء والأخصائيين المنفذين</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- Date Filter Toolbar -->
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="فلتر الأيام والتاريخ">
+              <div id="docDateFilterGroup" class="flex flex-wrap items-center gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
+                <button type="button" data-doc-date="today" aria-pressed="true" class="doc-date-btn py-1 px-2.5 text-[11px] font-bold rounded-lg bg-teal-600 text-white shadow-sm transition-colors whitespace-nowrap">اليوم</button>
+                <button type="button" data-doc-date="yesterday" aria-pressed="false" class="doc-date-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors whitespace-nowrap">أمس</button>
+                <button type="button" data-doc-date="last_7_days" aria-pressed="false" class="doc-date-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors whitespace-nowrap">آخر 7 أيام</button>
+                <button type="button" data-doc-date="all" aria-pressed="false" class="doc-date-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white transition-colors whitespace-nowrap" title="عرض كل التواريخ للبحث الشامل">الكل</button>
+              </div>
+              <input
+                type="date"
+                id="docCustomDateInput"
+                dir="ltr"
+                aria-label="تاريخ محدد"
+                title="اختر يوماً محدداً من التقويم"
+                class="border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono bg-slate-900 text-slate-200 focus:border-teal-400 focus:outline-none"
+              >
+              <span id="docActiveDateBadge" class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-[10.5px] font-bold text-teal-300 whitespace-nowrap shrink-0">اليوم</span>
+            </div>
+
+            <!-- Modality Filter Pills (strictly isolated to active facility mode) -->
+            <div id="docModFilterGroup" class="flex flex-wrap items-center gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
+              <button type="button" data-doc-mod="" aria-pressed="true" class="doc-mod-btn py-1 px-2.5 text-[11px] font-bold rounded-lg bg-teal-600 text-white whitespace-nowrap">الكل</button>
+              <button type="button" data-doc-mod="X-Ray" aria-pressed="false" class="doc-mod-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">X-Ray</button>
+              <button type="button" data-doc-mod="CT" aria-pressed="false" class="doc-mod-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">CT</button>
+              <button type="button" data-doc-mod="MRI" aria-pressed="false" class="doc-mod-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">MRI</button>
+              <button type="button" data-doc-mod="US" aria-pressed="false" class="doc-mod-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">US</button>
+              <button type="button" data-doc-mod="Doppler" aria-pressed="false" class="doc-mod-btn py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">Doppler</button>
+              <button type="button" data-doc-mod="LAB" aria-pressed="false" hidden class="doc-mod-btn hidden py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">LAB</button>
+              <button type="button" data-doc-mod="CLINIC" aria-pressed="false" hidden class="doc-mod-btn hidden py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">CLINIC</button>
+              <button type="button" data-doc-mod="PHYSIO" aria-pressed="false" hidden class="doc-mod-btn hidden py-1 px-2.5 text-[11px] font-medium rounded-lg text-slate-400 hover:text-white whitespace-nowrap">PHYSIO</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="worklistContainer" class="flex-1 overflow-y-auto divide-y divide-slate-800/80 ris-scroll">
+          <div class="p-6 text-center text-xs text-slate-400">جاري تحميل الحالات...</div>
+        </div>
+
+        <!-- Developer Promo & Support Banner -->
+        <div class="mk-promo-wrap" role="complementary" aria-label="مصمم المنظومة والدعم الفني">
+          <div class="mk-promo">
+            <span class="mk-promo-icon" aria-hidden="true">&lt;/&gt;</span>
+            <span class="mk-promo-text">
+              <span class="mk-promo-eyebrow">مصمم المنظومة • <bdi>MK Media</bdi></span>
+              <strong class="mk-promo-title">خدمات رقمية متكاملة</strong>
+              <span class="mk-promo-sub">تصميم، برمجة أنظمة، وحلول ذكية...</span>
+            </span>
+            <a class="mk-promo-btn" href="https://wajha-mk2373982.pages.dev/" target="_blank" rel="noopener noreferrer" title="صفحة البورتفوليو والدعم الفني — MK Media">تصفح الآن <svg class="mk-promo-btn-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Hidden-by-Default Report Preview Drawer (Split View keeping left images/history panel visible!) -->
+      <div id="reportPreviewDrawer" class="doc-report-drawer hidden" role="dialog" aria-modal="false" aria-label="معاينة ورقة التقرير">
+        <div class="doc-report-drawer-head">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-display text-sm font-extrabold text-slate-900 doc-text-primary whitespace-nowrap">📄 معاينة ورقة التقرير</span>
+            <span id="reportDrawerCaseLabel" class="text-xs text-slate-500 doc-text-muted truncate"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button type="button" id="drawerOpenWordBtn" class="px-3 py-1.5 rounded-lg bg-[#0f3b68] hover:bg-[#154e87] text-white text-xs font-extrabold whitespace-nowrap">W⚡ فتح في Word</button>
+            <button type="button" id="togglePaperZoomBtn" class="word-toolbar-btn text-[11px] font-mono shrink-0" title="تبديل عرض الورقة بين ملاءمة الشاشة والحجم الكامل">ملاءمة A4</button>
+            <button type="button" id="closeReportPreviewBtn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold whitespace-nowrap" aria-label="إغلاق المعاينة">✕ إغلاق المعاينة</button>
+          </div>
+        </div>
+
+        <div id="pageOverflowBanner" class="hidden px-3.5 py-2 bg-red-50 border-b border-red-200 text-red-900 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0" role="alert">
           <div class="flex items-center gap-2">
             <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-600 text-white font-bold text-[11px] shrink-0">!</span>
             <div>
@@ -556,11 +577,8 @@
           </div>
         </div>
 
-
-      <div class="doc-workspace-body" id="docWorkspaceBody">
-
         <!-- Paper desk: centered sheet + live completed PDF preview -->
-        <div id="wordDeskCanvas" class="word-desk-canvas ris-scroll">
+        <div id="wordDeskCanvas" class="word-desk-canvas flex-1 min-h-0 overflow-auto p-6 ris-scroll">
           <div id="completedPdfPreviewWrap" class="hidden w-full max-w-[900px] mx-auto mb-4 bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 text-xs">
               <span class="font-extrabold text-emerald-900">✓ التقرير النهائي المعتمد (PDF الموحّد مع المرفقات)</span>
@@ -603,9 +621,45 @@
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Collapsible images / PDF / prior exams panel -->
-        <aside id="docSidePanel" class="doc-side-panel" aria-label="صور الفحص والمرفقات">
+      <nav class="workflow-steps" aria-label="مراحل التقرير">
+        <span><b>١</b> كتابة التقرير</span><span><b>٢</b> الصور والمرفقات</span><span><b>٣</b> مراجعة واعتماد وطباعة</span><small>نسخة موحدة محفوظة في ملف المريض</small>
+      </nav>
+      <!-- Bottom Action Bar -->
+      <div class="doc-actionbar doc-surface-sub">
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="doc-sig-field" title="الاسم الذي يظهر في توقيع التقرير">
+            <span>اسم الطبيب في التوقيع</span>
+            <input type="text" id="doctorSignatureInput" maxlength="160" disabled aria-label="اسم الطبيب في التوقيع" placeholder="Dr. Consultant Radiologist" dir="auto">
+          </label>
+          <button type="button" id="insertSignatureBtn" disabled class="hidden doc-action-btn is-sign">
+            <span id="insertSignatureLabel">إدراج توقيع الطبيب</span>
+          </button>
+          <button type="button" id="bottomAttachFilesBtn" disabled class="doc-action-btn" title="رفع وإرفاق صور (JPG/PNG) أو ملفات PDF لهذه الحالة">
+            إرفاق صور / PDF
+          </button>
+          <button type="button" id="saveDraftBtn" disabled class="hidden doc-action-btn">حفظ مسودة</button>
+          <a id="unifiedPreviewLink" target="_blank" rel="noopener" class="doc-action-btn hidden">طباعة PDF</a>
+        </div>
+
+        <p class="text-xs text-slate-600" role="note">يُكتب التقرير ويُعتمد عبر Microsoft Word، ويُحفظ تلقائياً في ملف الحالة بصيغة PDF موحدة مع المرفقات.</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="bottomPrintPdfBtn" class="hidden doc-approve-btn !bg-emerald-600 hover:!bg-emerald-700">
+            طباعة PDF
+          </button>
+          <button type="button" id="approveReportBtn" disabled class="hidden doc-action-btn font-bold">
+            مراجعة ومعاينة قبل الاعتماد
+          </button>
+          <button type="button" id="directFinalizeReportBtn" disabled class="hidden doc-approve-btn !bg-emerald-600 hover:!bg-emerald-700">
+            اعتماد التقرير (Final)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fixed Left Column: Study Images (WebP) & Prior Exams -->
+    <aside id="docSidePanel" class="doc-side-panel" aria-label="صور الفحص والمرفقات">
           <div class="p-3 border-b border-slate-300 doc-surface-sub space-y-2.5">
             <!-- Segmented Switcher: Current Images vs Prior Exams -->
           <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100/95 rounded-xl border border-slate-200/80" role="tablist">
@@ -733,6 +787,7 @@
                 <span id="docPriorViewerZoomLabel" class="text-[10px] font-mono text-teal-300 tabular-nums w-10 text-center">100%</span>
                 <button type="button" id="docPriorViewerZoomIn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold" aria-label="تكبير">+</button>
                 <button type="button" id="docPriorViewerRotate" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold" aria-label="تدوير">↻</button>
+                <a id="docPriorViewerNewTab" href="#" target="_blank" rel="noopener" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">تبويب جديد ↗</a>
                 <a id="docPriorViewerDownload" href="#" download class="px-2 py-1 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold">تنزيل</a>
                 <button type="button" id="docPriorViewerClose" class="px-2 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold" aria-label="إغلاق">✕</button>
               </div>
@@ -745,42 +800,6 @@
         </div>
 
         </aside>
-      </div>
-
-      <nav class="workflow-steps" aria-label="مراحل التقرير">
-        <span><b>١</b> كتابة التقرير</span><span><b>٢</b> الصور والمرفقات</span><span><b>٣</b> مراجعة واعتماد وطباعة</span><small>نسخة موحدة محفوظة في ملف المريض</small>
-      </nav>
-      <!-- Bottom Action Bar -->
-      <div class="doc-actionbar doc-surface-sub">
-        <div class="flex flex-wrap items-center gap-2">
-          <label class="doc-sig-field" title="الاسم الذي يظهر في توقيع التقرير">
-            <span>اسم الطبيب في التوقيع</span>
-            <input type="text" id="doctorSignatureInput" maxlength="160" disabled aria-label="اسم الطبيب في التوقيع" placeholder="Dr. Consultant Radiologist" dir="auto">
-          </label>
-          <button type="button" id="insertSignatureBtn" disabled class="hidden doc-action-btn is-sign">
-            <span id="insertSignatureLabel">إدراج توقيع الطبيب</span>
-          </button>
-          <button type="button" id="bottomAttachFilesBtn" disabled class="doc-action-btn" title="رفع وإرفاق صور (JPG/PNG) أو ملفات PDF لهذه الحالة">
-            إرفاق صور / PDF
-          </button>
-          <button type="button" id="saveDraftBtn" disabled class="hidden doc-action-btn">حفظ مسودة</button>
-          <a id="unifiedPreviewLink" target="_blank" rel="noopener" class="doc-action-btn hidden">طباعة PDF</a>
-        </div>
-
-        <p class="text-xs text-slate-600" role="note">يُكتب التقرير ويُعتمد عبر Microsoft Word، ويُحفظ تلقائياً في ملف الحالة بصيغة PDF موحدة مع المرفقات.</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="bottomPrintPdfBtn" class="hidden doc-approve-btn !bg-emerald-600 hover:!bg-emerald-700">
-            طباعة PDF
-          </button>
-          <button type="button" id="approveReportBtn" disabled class="hidden doc-action-btn font-bold">
-            مراجعة ومعاينة قبل الاعتماد
-          </button>
-          <button type="button" id="directFinalizeReportBtn" disabled class="hidden doc-approve-btn !bg-emerald-600 hover:!bg-emerald-700">
-            اعتماد التقرير (Final)
-          </button>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- Templates Modal: save current report as template · edit · delete -->

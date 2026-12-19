@@ -678,16 +678,24 @@
     }
 
     // Isolate doctor worklist modality filter pills to this facility's allowed modalities
+    const filterAllowedSet = new Set(cfg.modalities || []);
+    if (cfg.mode === 'radiology' || (cfg.mode === 'polyclinic' && cfg.capabilities && cfg.capabilities.radiologyEditor)) {
+      filterAllowedSet.add('Doppler');
+    }
     const modGroup = doc.getElementById('docModFilterGroup');
     if (modGroup) {
       const modBtns = Array.from(modGroup.querySelectorAll('[data-doc-mod]'));
       modBtns.forEach((btn) => {
         const mod = btn.getAttribute('data-doc-mod');
         if (!mod) {
-          btn.classList.toggle('hidden', cfg.modalities.length <= 1);
+          const showAll = cfg.modalities.length > 1;
+          btn.classList.toggle('hidden', !showAll);
+          btn.hidden = !showAll;
           return;
         }
-        btn.classList.toggle('hidden', !allowedSet.has(mod));
+        const visible = filterAllowedSet.has(mod);
+        btn.classList.toggle('hidden', !visible);
+        btn.hidden = !visible;
       });
       modGroup.classList.toggle('hidden', cfg.modalities.length <= 1);
     }

@@ -760,9 +760,10 @@ module.exports = function registerReportRoutes(app, deps) {
       }
       const safeCode = String(study.patient_code || study.patient_id || 'patient').replace(/[^a-zA-Z0-9_-]/g, '_');
       const safeAcc = String(study.accession_number || study.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const forceDownload = req.query.download === '1' || req.query.download === 'true';
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="Report_${safeCode}_${safeAcc}.pdf"`);
+      res.setHeader('Content-Disposition', `${forceDownload ? 'attachment' : 'inline'}; filename="Report_${safeCode}_${safeAcc}.pdf"`);
       res.sendFile(file);
     } catch (err) {
       if (err && err.code) return res.status(err.status || 403).json({ error: err.message, code: err.code });

@@ -2419,13 +2419,18 @@
     await mintFreshQr();
   }
 
-  function openDocumentPreviewModal(docUrl, displayName = 'document.pdf') {
+  function openDocumentPreviewModal(docUrl, displayName = 'document.pdf', opts = {}) {
     if (!docUrl || typeof document === 'undefined') return;
     const existing = document.getElementById('risDocPreviewModal');
     if (existing) existing.remove();
 
     const downloadUrl = docUrl.includes('?') ? `${docUrl}&download=1` : `${docUrl}?download=1`;
-    const isPdf = /\.pdf($|\?)/i.test(displayName) || /\.pdf($|\?)/i.test(docUrl);
+    const isOpaqueOfficeOrArchive = /\.(docx?|xlsx?|pptx?|zip)($|\?)/i.test(displayName) || /\.(docx?|xlsx?|pptx?|zip)($|\?)/i.test(docUrl);
+    const isPdf = opts.isPdf === true
+      || String(opts.mimeType || '').toLowerCase() === 'application/pdf'
+      || /\.pdf($|\?)/i.test(displayName)
+      || /\.pdf($|\?)/i.test(docUrl)
+      || (!isOpaqueOfficeOrArchive && opts.isPdf !== false);
 
     const overlay = document.createElement('div');
     overlay.id = 'risDocPreviewModal';
@@ -2439,6 +2444,7 @@
           <div class="text-[11px] text-slate-400">معاينة فورية داخل المتصفح</div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
+          ${isPdf ? `<a href="${escapeHtml(docUrl)}" target="_blank" rel="noopener" class="min-h-[44px] sm:min-h-0 inline-flex items-center px-3 py-2 sm:py-1.5 text-xs font-semibold bg-slate-700 hover:bg-slate-600 rounded-lg text-white transition-colors">تبويب جديد ↗</a>` : ''}
           <button type="button" data-doc-share class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white transition-colors">مشاركة</button>
           <a href="${escapeHtml(downloadUrl)}" download="${escapeHtml(displayName)}" class="min-h-[44px] sm:min-h-0 inline-flex items-center px-3 py-2 sm:py-1.5 text-xs font-semibold bg-teal-700 hover:bg-teal-600 rounded-lg text-white transition-colors">تحميل</a>
           <button type="button" data-doc-close class="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-bold bg-white text-slate-900 hover:bg-slate-200 rounded-lg transition-colors">إغلاق</button>

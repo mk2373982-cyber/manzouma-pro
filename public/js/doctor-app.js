@@ -32,9 +32,10 @@
     signatureInserted: false,
     signatureDrafts: new Map(),
     tplEditingId: null,
+    reportPreviewOpen: false,
     sidePanelOpen: localStorage.getItem('ris_doc_side_panel') !== null
       ? localStorage.getItem('ris_doc_side_panel') === '1'
-      : window.innerWidth >= 1500
+      : true
   };
 
   const els = {
@@ -146,6 +147,11 @@
     saveAsTemplateBtn: document.getElementById('saveAsTemplateBtn'),
     manageTemplatesBtn: document.getElementById('manageTemplatesBtn'),
     toggleSidePanelBtn: document.getElementById('toggleSidePanelBtn'),
+    toggleReportPreviewBtn: document.getElementById('toggleReportPreviewBtn'),
+    reportPreviewDrawer: document.getElementById('reportPreviewDrawer'),
+    reportDrawerCaseLabel: document.getElementById('reportDrawerCaseLabel'),
+    drawerOpenWordBtn: document.getElementById('drawerOpenWordBtn'),
+    closeReportPreviewBtn: document.getElementById('closeReportPreviewBtn'),
     sidePanelCountBadge: document.getElementById('sidePanelCountBadge'),
     docWorkspaceBody: document.getElementById('docWorkspaceBody'),
     docSidePanel: document.getElementById('docSidePanel'),
@@ -182,6 +188,7 @@
     docPriorViewerTitle: document.getElementById('docPriorViewerTitle'),
     docPriorViewerImg: document.getElementById('docPriorViewerImg'),
     docPriorViewerPdf: document.getElementById('docPriorViewerPdf'),
+    docPriorViewerNewTab: document.getElementById('docPriorViewerNewTab'),
     docPriorViewerDownload: document.getElementById('docPriorViewerDownload'),
     docPriorViewerZoomIn: document.getElementById('docPriorViewerZoomIn'),
     docPriorViewerZoomOut: document.getElementById('docPriorViewerZoomOut'),
@@ -565,7 +572,7 @@
           dateFilter: state.docDateFilter,
           customDate: state.docCustomDate,
           statusFilter: state.docStatusFilter,
-          modalityFilter: state.docModalityFilter,
+          modalityFilter: state.docModalityFilter === 'Doppler' ? '' : state.docModalityFilter,
           performingProviderId: adminProvVal,
           isAdmin
         })
@@ -669,6 +676,7 @@
     els,
     state,
     selectStudy: (studyId) => selectStudy(studyId),
+    openReportPreview: () => setReportPreviewOpen(true),
     loadStudies: (silent) => loadStudies(silent)
   });
 
@@ -785,6 +793,16 @@
     if (els.reportEditor) els.reportEditor.contentEditable = 'false';
     if (els.saveDraftBtn) els.saveDraftBtn.disabled = locked;
     if (els.templateBuiltInBtn) els.templateBuiltInBtn.disabled = locked;
+    if (els.toggleReportPreviewBtn) {
+      els.toggleReportPreviewBtn.disabled = false;
+    }
+    if (els.reportDrawerCaseLabel) {
+      els.reportDrawerCaseLabel.textContent = `— ${study.full_name} · ${study.modality} · ${study.study_name}`;
+    }
+    if (els.drawerOpenWordBtn) {
+      els.drawerOpenWordBtn.disabled = locked || !wordAllowed;
+      els.drawerOpenWordBtn.classList.toggle('hidden', locked || !wordAllowed);
+    }
     if (els.writeReportWordBtn) {
       els.writeReportWordBtn.disabled = locked || !wordAllowed;
       els.writeReportWordBtn.classList.toggle('hidden', locked || !wordAllowed);
@@ -860,18 +878,19 @@
     els.docDocumentsCount.textContent = String(docs.length);
     els.docDocumentsList.innerHTML = docs.map((d) => {
       const displayName = d.display_name || d.filename;
-      const extLabel = /\.docx?$/i.test(displayName) ? 'DOC' : 'PDF';
+      const isDocx = /\.docx?$/i.test(displayName);
+      const extLabel = isDocx ? 'DOC' : 'PDF';
       const downloadUrl = d.url.includes('?') ? `${d.url}&download=1` : `${d.url}?download=1`;
       return `
       <div class="pdf-card">
-        <div class="pdf-card-icon" aria-hidden="true">${extLabel}</div>
+        <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" data-doc-is-pdf="${isDocx ? '0' : '1'}" class="pdf-card-icon shrink-0 cursor-pointer border-0" aria-label="معاينة ${RIS.escapeHtml(displayName)}">${extLabel}</button>
         <div class="pdf-card-body">
-          <div class="pdf-card-name" dir="auto" title="${RIS.escapeHtml(displayName)}">${RIS.escapeHtml(displayName)}</div>
+          <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" data-doc-is-pdf="${isDocx ? '0' : '1'}" class="pdf-card-name text-right w-full cursor-pointer hover:text-teal-700 hover:underline bg-transparent border-0 p-0" dir="auto" title="اضغط للمعاينة داخل المتصفح: ${RIS.escapeHtml(displayName)}">${RIS.escapeHtml(displayName)}</button>
           <div class="pdf-card-meta">${RIS.escapeHtml(formatFileSize(d.size))}${d.uploaded_at ? ` · ${RIS.escapeHtml(RIS.formatDateEn(d.uploaded_at))}` : ''}</div>
         </div>
         <div class="pdf-card-actions flex flex-wrap items-center gap-1">
-          <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">معاينة</button>
-          <a href="${RIS.escapeHtml(downloadUrl)}" download="${RIS.escapeHtml(displayName)}" class="pdf-card-open">تحميل</a>
+          <button type="button" data-doc-preview="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" data-doc-is-pdf="${isDocx ? '0' : '1'}" class="pdf-card-open">معاينة</button>
+          <a href="${RIS.escapeHtml(downloadUrl)}" download="${RIS.escapeHtml(displayName)}" class="pdf-card-open" title="تحميل الملف">تحميل</a>
           <button type="button" data-doc-share="${RIS.escapeHtml(d.url)}" data-doc-name="${RIS.escapeHtml(displayName)}" class="pdf-card-open">مشاركة</button>
           <button type="button" data-doc-pdf-del="${RIS.escapeHtml(d.filename)}" class="pdf-card-del" title="حذف الملف">حذف</button>
         </div>
@@ -1157,6 +1176,9 @@
     const item = state.priorAttachments.find((att) => String(att.id) === String(id));
     if (!item) return;
     els.docPriorViewerTitle.textContent = `${item.title} · ${formatPriorBytes(item.file_size)}`;
+    if (els.docPriorViewerNewTab) {
+      els.docPriorViewerNewTab.href = item.url;
+    }
     els.docPriorViewerDownload.href = item.download_url;
     state.priorViewerState = { zoom: 1, rotation: 0 };
     if (item.is_image) {
@@ -2171,19 +2193,33 @@
     const study = studyOverride || (state.selectedStudyId ? state.studiesMap.get(String(state.selectedStudyId)) : null);
     const dept = resolveActiveDepartment(study) || 'radiology';
 
-    // Filter worklist modality buttons to licensed modalities
+    // Filter worklist modality buttons to active facility mode modalities (+ Doppler for radiology)
     const allowedSet = new Set(cfg.modalities || []);
+    if (cfg.mode === 'radiology' || (cfg.mode === 'polyclinic' && cfg.capabilities && cfg.capabilities.radiologyEditor)) {
+      allowedSet.add('Doppler');
+    }
+    if (state.docModalityFilter && !allowedSet.has(state.docModalityFilter)) {
+      state.docModalityFilter = '';
+    }
     let visibleCount = 0;
     document.querySelectorAll('#docModFilterGroup .doc-mod-btn').forEach((btn) => {
       const mod = btn.dataset.docMod || '';
       const visible = !mod || allowedSet.has(mod);
       btn.classList.toggle('hidden', !visible);
+      btn.hidden = !visible;
+      const active = mod === (state.docModalityFilter || '');
+      btn.classList.toggle('bg-teal-600', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('font-bold', active);
+      btn.classList.toggle('text-slate-400', !active);
+      btn.classList.toggle('hover:text-white', !active);
+      btn.classList.toggle('font-medium', !active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       if (visible) visibleCount += 1;
     });
     const filterGroup = document.getElementById('docModFilterGroup');
     if (filterGroup) {
       filterGroup.classList.toggle('hidden', visibleCount <= 2);
-      filterGroup.style.gridTemplateColumns = `repeat(${Math.min(visibleCount, 4)}, minmax(0, 1fr))`;
     }
 
     // Polyclinic 4-department switcher
@@ -2212,6 +2248,16 @@
     const pacsAllowed = fm.isPacsAllowed(null, deptStudyContext);
     if (els.viewPacsImagesBtn) {
       els.viewPacsImagesBtn.classList.toggle('hidden', !pacsAllowed);
+    }
+    if (els.toggleReportPreviewBtn) {
+      els.toggleReportPreviewBtn.disabled = false;
+    }
+    if (els.reportDrawerCaseLabel) {
+      els.reportDrawerCaseLabel.textContent = `— ${study.full_name} · ${study.modality} · ${study.study_name}`;
+    }
+    if (els.drawerOpenWordBtn) {
+      els.drawerOpenWordBtn.disabled = locked || !wordAllowed;
+      els.drawerOpenWordBtn.classList.toggle('hidden', locked || !wordAllowed);
     }
     if (els.writeReportWordBtn) {
       els.writeReportWordBtn.classList.toggle('hidden', !wordAllowed || locked);
@@ -2757,7 +2803,14 @@
     if (e.target === els.docPriorViewerModal) closePriorViewer();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.docPriorViewerModal.classList.contains('hidden')) closePriorViewer();
+    if (e.key !== 'Escape') return;
+    if (els.docPriorViewerModal && !els.docPriorViewerModal.classList.contains('hidden')) {
+      closePriorViewer();
+      return;
+    }
+    if (state.reportPreviewOpen) {
+      setReportPreviewOpen(false);
+    }
   });
   els.docPriorViewerZoomIn?.addEventListener('click', () => {
     state.priorViewerState.zoom = Math.min(5, state.priorViewerState.zoom + 0.25);
@@ -2848,7 +2901,8 @@
   els.docDocumentsList?.addEventListener('click', async (e) => {
     const previewBtn = e.target.closest('button[data-doc-preview]');
     if (previewBtn) {
-      RIS.openDocumentPreviewModal(previewBtn.dataset.docPreview, previewBtn.dataset.docName || 'document');
+      const isPdf = previewBtn.dataset.docIsPdf !== '0';
+      RIS.openDocumentPreviewModal(previewBtn.dataset.docPreview, previewBtn.dataset.docName || 'document', { isPdf });
       return;
     }
     const shareBtn = e.target.closest('button[data-doc-share]');
@@ -2880,11 +2934,38 @@
 
   // ─── Collapsible images / attachments panel ─────────────────────────────
 
+  function setReportPreviewOpen(open) {
+    state.reportPreviewOpen = Boolean(open);
+    if (els.reportPreviewDrawer) {
+      els.reportPreviewDrawer.classList.toggle('hidden', !state.reportPreviewOpen);
+    }
+    if (els.toggleReportPreviewBtn) {
+      els.toggleReportPreviewBtn.classList.toggle('bg-teal-700', state.reportPreviewOpen);
+      els.toggleReportPreviewBtn.classList.toggle('bg-slate-800', !state.reportPreviewOpen);
+      els.toggleReportPreviewBtn.setAttribute('aria-expanded', state.reportPreviewOpen ? 'true' : 'false');
+    }
+    if (state.reportPreviewOpen) {
+      requestAnimationFrame(updatePaperScale);
+    }
+  }
+  setReportPreviewOpen(false);
+  els.toggleReportPreviewBtn?.addEventListener('click', () => {
+    if (!state.selectedStudyId) {
+      RIS.showToast('اختر حالة من القائمة أولاً لمعاينة التقرير', 'info', 2200);
+      return;
+    }
+    setReportPreviewOpen(!state.reportPreviewOpen);
+  });
+  els.closeReportPreviewBtn?.addEventListener('click', () => setReportPreviewOpen(false));
+  els.drawerOpenWordBtn?.addEventListener('click', () => {
+    els.writeReportWordBtn?.click();
+  });
+
   function setSidePanelOpen(open) {
     state.sidePanelOpen = Boolean(open);
     localStorage.setItem('ris_doc_side_panel', state.sidePanelOpen ? '1' : '0');
-    els.docWorkspaceBody.classList.toggle('is-panel-open', state.sidePanelOpen);
-    els.toggleSidePanelBtn.classList.toggle('is-active', state.sidePanelOpen);
+    els.docWorkspaceBody?.classList.toggle('is-panel-open', state.sidePanelOpen);
+    els.toggleSidePanelBtn?.classList.toggle('is-active', state.sidePanelOpen);
     requestAnimationFrame(updatePaperScale);
   }
   setSidePanelOpen(state.sidePanelOpen);
